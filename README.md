@@ -6,6 +6,36 @@ TermsGuard extracts clauses from a policy document and classifies each clause as
 Risky using a trained machine-learning model. It is an educational screening tool, not legal advice,
 and a missing Risky prediction does not establish that a document is safe.
 
+![TermsGuard reviewing a fictional sample policy with clause labels and highlighted source text](docs/readme-images/termsguard-results.webp)
+
+## Review a policy
+
+1. Open **Analyze** and upload an English-language PDF, DOCX, or TXT file, or paste the text directly. Use a text-based PDF with selectable text.
+2. Run the analysis and open **Results**. The summary counts extracted clauses by predicted label.
+3. Select a clause or filter the review list, then read the corresponding wording in the extracted document. Keep surrounding terms and definitions in view when interpreting a prediction.
+4. Export the review as CSV or JSON if you need to revisit it. The web interface keeps the current result in the browser tab.
+
+| Document input | Review one predicted clause |
+| --- | --- |
+| ![A fictional policy pasted into the analysis form](docs/readme-images/termsguard-policy-input.webp) | ![A clause selected via the Risky filter and highlighted in its source text](docs/readme-images/termsguard-source-review.webp) |
+
+## How it works
+
+1. **Extract and segment.** FastAPI accepts a file or pasted text. The parser extracts text and the segmenter divides it into clauses with offsets, so the reviewer can see where each prediction came from.
+2. **Vectorize and classify.** The frozen package `linear-svc-primary-v2` represents clauses using word unigram and bigram TF-IDF. A class-weighted linear support vector machine predicts **Safe**, **Neutral**, or **Risky**. The backend verifies artifact checksums and class order when it loads the package.
+3. **Return a review.** The backend sends predictions, the extracted text, source offsets, and model metadata. The React review screen uses those offsets to connect each label to its wording.
+
+## What the evaluation shows
+
+The project compared eight classifiers on development splits. The final report evaluates the frozen LinearSVC separately on two locked tests. The primary test holds out service groups. The secondary test also accounts for duplicate-text links between services.
+
+| Locked-test protocol | Accuracy | Macro F1 | Risky precision | Risky recall |
+| --- | ---: | ---: | ---: | ---: |
+| Primary, held-out service groups | 0.8395 | 0.8358 | 0.8229 | 0.8287 |
+| Secondary, duplicate-aware groups | 0.8190 | 0.8144 | 0.7922 | 0.8117 |
+
+Macro F1 weights the three classes equally. Risky precision is the share of Risky predictions with a matching reference label. Risky recall is the share of reference Risky clauses found by the model. These are benchmark results on English, case-derived excerpts. Full policies can differ in format, context, and label distribution. [Locked test evaluation](docs/LOCKED_TEST_EVALUATION_v1.md) · [Dataset card](docs/DATASET_CARD.md) · [Full-document evaluation](docs/REAL_DOCUMENT_EVALUATION.md)
+
 ---
 
 ## Project structure
@@ -44,21 +74,23 @@ scripts/
 backend/               FastAPI application + tests
 frontend/              React + Vite application
 tests/
-docs/                  DATASET.md, EXPERIMENT_PROTOCOL.md, FINAL_REPORT.md, MODEL_CARD.md, archive/
+docs/                  DATASET_CARD.md, EXPERIMENT_PROTOCOL.md, FINAL_REPORT.md, MODEL_CARD.md, archive/
 ```
 
 ---
 
 ## Start
 
+The repository includes the frozen model and vectorizer used by the backend. For a local review, install the runtime dependencies below and start both services. Reproducing the training study is a separate workflow.
+
 ### Python environment
 
-From the repository root:
+Use Python 3.12 for the backend and Node.js 22 with npm for the frontend. From the repository root:
 
 ```powershell
-py -3.11 -m venv .venv
+py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+python -m pip install -r backend/requirements.txt
 ```
 
 ### Backend
@@ -83,13 +115,13 @@ Frontend runs at `http://127.0.0.1:3000`.
 It calls the FastAPI service at `http://localhost:8000` by default. Set
 `VITE_API_URL` in `frontend/.env.local` when the backend is hosted elsewhere.
 
+For a quick smoke check, paste a short fictional policy with several sentences, such as “You can export your notes from Settings. We may change these terms at any time without notice. We use session cookies to keep you signed in.” Check that the response lists clauses, that filters update the visible results, and that selecting a clause highlights its source text. Predictions depend on the exact input.
+
 ---
 
-## Fresh clone reproduction
+## Reproduce the training study
 
-A fresh clone does **not** run immediately. Raw data, model weights, and the
-Python environment are local-only and excluded from Git. The sequence below
-shows how to reproduce everything from source:
+The raw source data and development model artifacts are excluded from Git. The following steps reproduce the development comparison when those inputs are available.
 
 ### 1. Obtain data (must be provided separately)
 
@@ -226,7 +258,7 @@ K-means clustering, PCA on embeddings, calibration/abstention experiments.
 
 - `docs/FINAL_REPORT.md` — final report
 - `docs/MODEL_CARD.md` — model card
-- `docs/DATASET.md` — dataset documentation
+- `docs/DATASET_CARD.md` — dataset documentation
 - `docs/EXPERIMENT_PROTOCOL.md` — experiment protocol
 - `docs/archive/` — historical mid-semester submission materials
 - Frontend pages: Home, Analyze, Results, Research (model comparison), About (methodology)
