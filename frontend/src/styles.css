@@ -157,12 +157,12 @@ select {
 }
 
 .brand-glyph {
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   display: grid;
   place-items: center;
-  border-radius: 11px;
-  box-shadow: 0 4px 12px -6px rgba(20, 35, 60, 0.25);
+  border-radius: 999px;
+  box-shadow: 0 5px 14px -6px rgba(20, 35, 60, 0.28);
   transition: transform 240ms var(--ease-spring);
 }
 
@@ -171,7 +171,7 @@ select {
 }
 
 .brand-eyes {
-  transform-origin: 24px 23.8px;
+  transform-origin: 50px 49px;
 }
 
 .brand:hover .brand-glyph {

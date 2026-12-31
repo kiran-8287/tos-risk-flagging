@@ -28,79 +28,82 @@ function readSavedResult() {
 function BrandGlyph() {
   return (
     <span className="brand-glyph" aria-hidden="true">
-      <svg width="38" height="38" viewBox="0 0 48 48" fill="none">
+      <svg width="40" height="40" viewBox="0 0 100 100" fill="none">
         <defs>
           <clipPath id="tg-brand-clip">
-            <rect x="2.5" y="2.5" width="43" height="43" rx="12" />
+            <circle cx="50" cy="50" r="44" />
           </clipPath>
+          <linearGradient id="tg-brand-bg" x1="50" y1="6" x2="50" y2="94" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFFFFF" />
+            <stop offset="100%" stopColor="#E6F1FE" />
+          </linearGradient>
+          <linearGradient id="tg-brand-coat" x1="50" y1="22" x2="50" y2="96" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#2D62EB" />
+            <stop offset="100%" stopColor="#1E48BA" />
+          </linearGradient>
         </defs>
-        <rect x="2.5" y="2.5" width="43" height="43" rx="12" fill="#FFFFFF" />
+
+        <circle cx="50" cy="50" r="44" fill="url(#tg-brand-bg)" />
+
         <g clipPath="url(#tg-brand-clip)">
-          {/* Signature crest tuft */}
           <path
-            d="M19.5 12 C20 6 24.5 5.5 25.8 10 C27.8 6.2 31.5 7.5 30 12.2"
+            d="M17 98 C17 60 27 25 50 25 C73 25 83 60 83 98 Z"
+            fill="url(#tg-brand-coat)"
+            stroke="#14233C"
+            strokeWidth="4"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M40 26 C41 14 49 12 52 20 C56 13 63 16 60 26.5"
             fill="#2555D9"
             stroke="#14233C"
-            strokeWidth="2.1"
+            strokeWidth="3.8"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
-          {/* Plump cobalt pigeon silhouette */}
           <path
-            d="M9.5 47 C9.5 26 14 12 24 12 C34 12 38.5 26 38.5 47 Z"
-            fill="#2555D9"
-            stroke="#14233C"
-            strokeWidth="2.2"
+            d="M31 98 C31 75 39 67 50 67 C61 67 69 75 69 98 Z"
+            fill="#F5F8FF"
           />
-          {/* Sky-white chest plumage */}
-          <path
-            d="M15.5 47 C15.5 36.5 19.2 33 24 33 C28.8 33 32.5 36.5 32.5 47 Z"
-            fill="#EEF3FD"
-          />
-          {/* Marigold tie peeking at chest */}
           <polygon
-            points="21.5,37.5 26.5,37.5 25.4,41.2 22.6,41.2"
+            points="44,75 56,75 53.5,82 46.5,82"
             fill="#F5B72F"
             stroke="#14233C"
-            strokeWidth="1.6"
+            strokeWidth="3"
             strokeLinejoin="round"
           />
           <polygon
-            points="22.6,41.2 25.4,41.2 27.2,47.5 20.8,47.5"
+            points="46.5,82 53.5,82 57.5,98 42.5,98"
             fill="#F5B72F"
             stroke="#14233C"
-            strokeWidth="1.6"
+            strokeWidth="3"
             strokeLinejoin="round"
           />
-          {/* Subtle blush */}
-          <ellipse cx="14.2" cy="29.2" rx="2.1" ry="1.2" fill="#F29CB0" opacity="0.7" />
-          <ellipse cx="33.8" cy="29.2" rx="2.1" ry="1.2" fill="#F29CB0" opacity="0.7" />
-          {/* Oversized round Harbor Navy spectacles */}
-          <circle cx="18.2" cy="23.8" r="6.3" fill="#FFFFFF" stroke="#14233C" strokeWidth="2.3" />
-          <circle cx="29.8" cy="23.8" r="6.3" fill="#FFFFFF" stroke="#14233C" strokeWidth="2.3" />
-          <path d="M24.5 23.2 Q24 21.5 23.5 23.2" stroke="#14233C" strokeWidth="2.3" fill="none" />
-          <line x1="11.9" y1="22.6" x2="9.6" y2="21.2" stroke="#14233C" strokeWidth="2" strokeLinecap="round" />
-          <line x1="36.1" y1="22.6" x2="38.4" y2="21.2" stroke="#14233C" strokeWidth="2" strokeLinecap="round" />
-          {/* Pupils (wink subtly on hover) */}
+          <ellipse cx="29" cy="59" rx="4.2" ry="2.4" fill="#F29CB0" opacity="0.72" />
+          <ellipse cx="71" cy="59" rx="4.2" ry="2.4" fill="#F29CB0" opacity="0.72" />
+          <circle cx="38" cy="49" r="13.2" fill="#FFFFFF" stroke="#14233C" strokeWidth="4" />
+          <circle cx="62" cy="49" r="13.2" fill="#FFFFFF" stroke="#14233C" strokeWidth="4" />
+          <path d="M51 47.5 Q50 44.5 49 47.5" stroke="#14233C" strokeWidth="3.8" strokeLinecap="round" fill="none" />
+          <line x1="25" y1="46.5" x2="20" y2="43.5" stroke="#14233C" strokeWidth="3.5" strokeLinecap="round" />
+          <line x1="75" y1="46.5" x2="80" y2="43.5" stroke="#14233C" strokeWidth="3.5" strokeLinecap="round" />
           <g className="brand-eyes">
-            <circle cx="18.6" cy="23.8" r="2.45" fill="#14233C" />
-            <circle cx="30.2" cy="23.8" r="2.45" fill="#14233C" />
-            <circle cx="17.8" cy="22.9" r="0.85" fill="#FFFFFF" />
-            <circle cx="29.4" cy="22.9" r="0.85" fill="#FFFFFF" />
+            <circle cx="39" cy="49" r="5" fill="#14233C" />
+            <circle cx="63" cy="49" r="5" fill="#14233C" />
+            <circle cx="37.2" cy="47.2" r="1.8" fill="#FFFFFF" />
+            <circle cx="61.2" cy="47.2" r="1.8" fill="#FFFFFF" />
           </g>
-          {/* Lens shine */}
-          <path d="M14.8 19.8 L17 17.6" stroke="#9DB7F7" strokeWidth="1.4" strokeLinecap="round" opacity="0.75" />
-          <path d="M26.4 19.8 L28.6 17.6" stroke="#9DB7F7" strokeWidth="1.4" strokeLinecap="round" opacity="0.75" />
-          {/* Marigold beak */}
+          <path d="M31.5 41 L36 36.5" stroke="#9DB7F7" strokeWidth="2.4" strokeLinecap="round" opacity="0.8" />
+          <path d="M55.5 41 L60 36.5" stroke="#9DB7F7" strokeWidth="2.4" strokeLinecap="round" opacity="0.8" />
           <polygon
-            points="21.2,28.8 26.8,28.8 24,33.8"
+            points="43.5,58.5 56.5,58.5 50,69"
             fill="#F5B72F"
             stroke="#14233C"
-            strokeWidth="1.8"
+            strokeWidth="3.2"
             strokeLinejoin="round"
           />
         </g>
-        <rect x="2.5" y="2.5" width="43" height="43" rx="12" stroke="#14233C" strokeWidth="2.2" />
+
+        <circle cx="50" cy="50" r="44" stroke="#14233C" strokeWidth="4.2" />
       </svg>
     </span>
   );
