@@ -3,6 +3,8 @@ import {
   FiAlertTriangle,
   FiArrowDown,
   FiArrowUp,
+  FiCheck,
+  FiCopy,
   FiCrosshair,
   FiDownload,
   FiList,
@@ -258,13 +260,22 @@ export default function ReviewPage({
   const [fontSize, setFontSize] = useState(18);
   const [exportOpen, setExportOpen] = useState(false);
   const [warningsDismissed, setWarningsDismissed] = useState(false);
+  const [copiedId, setCopiedId] = useState(null);
   const [noteTop, setNoteTop] = useState(0);
   const [offscreenDir, setOffscreenDir] = useState(null); // 'above' | 'below' | null
 
   const spreadRef = useRef(null);
   const marginCardRef = useRef(null);
   const exportRef = useRef(null);
+  const exportBtnRef = useRef(null);
+  const findBtnRef = useRef(null);
+  const indexBtnRef = useRef(null);
   const searchInputRef = useRef(null);
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => () => {
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+  }, []);
 
   const counts = useMemo(
     () =>
@@ -283,6 +294,11 @@ export default function ReviewPage({
     [clauses],
   );
 
+  const reviewedCount = useMemo(
+    () => Object.values(corrections).filter(Boolean).length,
+    [corrections],
+  );
+
   const matchingIds = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
     return new Set(
@@ -291,7 +307,8 @@ export default function ReviewPage({
           const matchesLabel =
             filter === "All" ||
             clause.label === filter ||
-            (filter === "Review" && clause.needsReview);
+            (filter === "Review" && clause.needsReview) ||
+            (filter === "Reviewed" && Boolean(corrections[clause.id]));
           const matchesText =
             !normalizedQuery ||
             `${clause.text} ${clause.section ?? ""} ${clause.category ?? ""}`
@@ -301,7 +318,7 @@ export default function ReviewPage({
         })
         .map((clause) => clause.id),
     );
-  }, [clauses, filter, query]);
+  }, [clauses, filter, query, corrections]);
 
   const orderedMatches = useMemo(
     () => clauses.filter((clause) => matchingIds.has(clause.id)),
@@ -464,14 +481,17 @@ export default function ReviewPage({
         const target = current === next && next !== "All" ? "All" : next;
         if (target !== "All") {
           const first = clauses.find(
-            (c) => c.label === target || (target === "Review" && c.needsReview),
+            (c) =>
+              c.label === target ||
+              (target === "Review" && c.needsReview) ||
+              (target === "Reviewed" && Boolean(corrections[c.id])),
           );
           if (first) selectClause(first.id, true);
         }
         return target;
       });
     },
-    [clauses, selectClause],
+    [clauses, selectClause, corrections],
   );
 
   useEffect(() => {
@@ -493,8 +513,21 @@ export default function ReviewPage({
     function onKeyDown(event) {
       const tag = event.target?.tagName;
       if (event.key === "Escape") {
-        setExportOpen(false);
-        if (searchOpen && !query) setSearchOpen(false);
+        if (exportOpen) {
+          setExportOpen(false);
+          requestAnimationFrame(() => exportBtnRef.current?.focus());
+          return;
+        }
+        if (indexOpen) {
+          setIndexOpen(false);
+          requestAnimationFrame(() => indexBtnRef.current?.focus());
+          return;
+        }
+        if (searchOpen && !query) {
+          setSearchOpen(false);
+          requestAnimationFrame(() => findBtnRef.current?.focus());
+          return;
+        }
         if (tag === "INPUT") event.target.blur();
         return;
       }
@@ -531,7 +564,37 @@ export default function ReviewPage({
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [searchOpen, query, stepMatch, toggleFilter]);
+  }, [searchOpen, indexOpen, exportOpen, query, stepMatch, toggleFilter]);
+
+  function copyClauseText(clause) {
+    if (!clause?.text || !navigator.clipboard?.writeText) return;
+    navigator.clipboard.writeText(clause.text).then(() => {
+      setCopiedId(clause.id);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopiedId(null), 1800);
+    }).catch(() => {});
+  }
+
+  function exportCorrectionsJSONL() {
+    const lines = clauses
+      .filter((c) => Boolean(corrections[c.id]))
+      .map((c) =>
+        JSON.stringify({
+          filename: documentData.filename,
+          text: c.text,
+          section: c.section || undefined,
+          predictedLabel: c.label,
+          reviewerLabel: corrections[c.id],
+          category: c.category || undefined,
+        }),
+      );
+    downloadFile(
+      "termsguard-corrections.jsonl",
+      lines.join("\n"),
+      "application/x-ndjson;charset=utf-8",
+    );
+    setExportOpen(false);
+  }
 
   function exportJSON() {
     downloadFile(
@@ -577,7 +640,12 @@ export default function ReviewPage({
     setExportOpen(false);
   }
 
-  const filterTabs = reviewCount > 0 || !illustrative ? [...LABELS, "Review"] : LABELS;
+  const filterTabs = useMemo(() => {
+    const tabs = [...LABELS];
+    if (reviewCount > 0 || !illustrative) tabs.push("Review");
+    if (reviewedCount > 0) tabs.push("Reviewed");
+    return tabs;
+  }, [reviewCount, reviewedCount, illustrative]);
   const activeMood = !orderedMatches.length
     ? "sleepy"
     : selectedClause
@@ -614,6 +682,7 @@ export default function ReviewPage({
           <div className="mg-header-actions">
             {riskIndexTotal > 0 && (
               <button
+                ref={indexBtnRef}
                 type="button"
                 className={`mg-ghost-btn ${indexOpen ? "is-on" : ""}`}
                 onClick={() => setIndexOpen((prev) => !prev)}
@@ -625,6 +694,7 @@ export default function ReviewPage({
             )}
 
             <button
+              ref={findBtnRef}
               type="button"
               className={`mg-ghost-btn ${searchOpen ? "is-on" : ""}`}
               onClick={() => setSearchOpen((prev) => !prev)}
@@ -637,6 +707,7 @@ export default function ReviewPage({
 
             <div className="mg-export-wrap" ref={exportRef}>
               <button
+                ref={exportBtnRef}
                 type="button"
                 className="mg-ghost-btn"
                 onClick={() => setExportOpen((prev) => !prev)}
@@ -649,6 +720,11 @@ export default function ReviewPage({
                 <div className="mg-menu" role="menu">
                   <button role="menuitem" onClick={exportCSV}>Download CSV</button>
                   <button role="menuitem" onClick={exportJSON}>Download JSON</button>
+                  {reviewedCount > 0 && (
+                    <button role="menuitem" onClick={exportCorrectionsJSONL}>
+                      Corrections ({reviewedCount}) JSONL
+                    </button>
+                  )}
                   <button
                     role="menuitem"
                     onClick={() => {
@@ -689,7 +765,9 @@ export default function ReviewPage({
                   ? clauses.length
                   : label === "Review"
                     ? reviewCount
-                    : counts[label];
+                    : label === "Reviewed"
+                      ? reviewedCount
+                      : counts[label];
               return (
                 <button
                   key={label}
@@ -1074,6 +1152,19 @@ export default function ReviewPage({
                     {selectedClause.pageStart ? ` · p. ${selectedClause.pageStart}` : ""}
                   </span>
                 </div>
+                <button
+                  type="button"
+                  className={`mg-copy-btn ${copiedId === selectedClause.id ? "is-copied" : ""}`}
+                  onClick={() => copyClauseText(selectedClause)}
+                  aria-label="Copy clause wording"
+                  title="Copy clause wording"
+                >
+                  {copiedId === selectedClause.id ? (
+                    <FiCheck aria-hidden="true" />
+                  ) : (
+                    <FiCopy aria-hidden="true" />
+                  )}
+                </button>
               </div>
 
               <p className="mg-sidenote-body">

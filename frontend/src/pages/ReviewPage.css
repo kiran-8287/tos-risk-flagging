@@ -368,6 +368,16 @@
   border-color: rgba(217, 155, 38, 0.45);
 }
 
+.mg-ftab-reviewed i {
+  background: var(--mg-cobalt);
+}
+
+.mg-ftab-reviewed.is-active {
+  color: var(--mg-cobalt);
+  background: #eaf0fd;
+  border-color: rgba(37, 85, 217, 0.35);
+}
+
 .mg-ftab-safe.is-active {
   color: var(--mg-safe);
   background: var(--mg-safe-soft);
@@ -950,6 +960,31 @@
   align-items: center;
   gap: 12px;
   margin-bottom: 12px;
+}
+
+.mg-copy-btn {
+  margin-left: auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--mg-line);
+  background: var(--mg-desk);
+  color: var(--mg-muted);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition: border-color 140ms, color 140ms, background 140ms;
+}
+
+.mg-copy-btn:hover {
+  border-color: var(--mg-ink);
+  color: var(--mg-ink);
+}
+
+.mg-copy-btn.is-copied {
+  border-color: var(--mg-safe);
+  background: var(--mg-safe-soft);
+  color: var(--mg-safe);
 }
 
 .mg-sidenote-title {
