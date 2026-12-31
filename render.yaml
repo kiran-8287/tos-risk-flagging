@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: terms-guard-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: MODEL_DIR
+        value: /app/models/releases/linear-svc-primary-v2
+      - key: MAX_CONCURRENT_ANALYSES
+        value: "1"
+      - key: ANALYSIS_TIMEOUT_SECONDS
+        value: "120"
+      - key: UPLOAD_MAX_SIZE
+        value: "10485760"
+      - key: CORS_ORIGINS_STR
+        sync: false

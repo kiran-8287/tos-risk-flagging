@@ -1,8 +1,8 @@
 services:
   backend:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: backend/Dockerfile
     ports:
       - "8000:8000"
     environment:
@@ -11,8 +11,6 @@ services:
       - UPLOAD_MAX_SIZE=10485760
       - MODEL_DIR=/app/models/releases/linear-svc-primary-v2
       - CORS_ORIGINS_STR=http://localhost:3000,http://127.0.0.1:3000
-    volumes:
-      - ./models:/app/models:ro
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
       interval: 30s

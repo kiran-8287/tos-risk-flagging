@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 import asyncio
+from collections import defaultdict, deque
 from concurrent.futures import Future, ThreadPoolExecutor
 import logging
 import os
 import tempfile
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from app.core.config import settings
@@ -24,6 +26,8 @@ from app.services.document_parser import (
 )
 from app.services.predictor import Predictor
 from app.services.risk_aggregator import RiskAggregator
+from app.services.url_fetcher import fetch_policy_url
+from app.utils.text import looks_non_english
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +40,23 @@ analysis_executor = ThreadPoolExecutor(
     thread_name_prefix="document-analysis",
 )
 analysis_slots = threading.BoundedSemaphore(settings.MAX_CONCURRENT_ANALYSES)
+
+_RATE_LIMIT_WINDOW_SECONDS = 60.0
+_RATE_LIMIT_MAX_REQUESTS = 30
+_rate_lock = threading.Lock()
+_request_log: dict[str, deque[float]] = defaultdict(deque)
+
+
+def _check_rate_limit(request: Request) -> None:
+    client_ip = request.client.host if request.client else "local"
+    now = time.monotonic()
+    with _rate_lock:
+        bucket = _request_log[client_ip]
+        while bucket and now - bucket[0] > _RATE_LIMIT_WINDOW_SECONDS:
+            bucket.popleft()
+        if len(bucket) >= _RATE_LIMIT_MAX_REQUESTS:
+            raise HTTPException(status_code=429, detail="Too many analysis requests. Wait a minute and retry.")
+        bucket.append(now)
 
 
 class ClauseResponse(BaseModel):
@@ -76,6 +97,10 @@ class TextAnalysisRequest(BaseModel):
     filename: Optional[str] = Field(default="pasted-text.txt", max_length=255)
 
 
+class UrlAnalysisRequest(BaseModel):
+    url: str = Field(min_length=8, max_length=2048)
+
+
 def _run_analysis(
     text: str,
     filename: str,
@@ -104,6 +129,11 @@ def _run_analysis(
                 result["pageEnd"] = max(pages)
     summary = aggregator.aggregate(clause_results)
     package = model_loader.package_info()
+    warnings = list(package["warnings"]) + list(extraction_warnings or [])
+    if looks_non_english(text):
+        warnings.append(
+            "This document appears to be non-English; TermsGuard models are trained on English policies only."
+        )
     return AnalysisResponse(
         id=str(uuid.uuid4()),
         filename=filename,
@@ -117,7 +147,7 @@ def _run_analysis(
         overallAssessment=summary["overallAssessment"],
         modelVersion="hybrid-minilm-v1+" + package["modelVersion"],
         schemaVersion=package["schemaVersion"],
-        warnings=list(package["warnings"]) + list(extraction_warnings or []),
+        warnings=warnings,
         extractedText=text,
         clauses=[ClauseResponse(**item) for item in clause_results],
         riskyClauses=[ClauseResponse(**item) for item in clause_results if item["label"] == "Risky"],
@@ -168,7 +198,8 @@ def _remove_temp_file(path: str) -> None:
 
 
 @router.post("/documents/analyze", response_model=AnalysisResponse)
-async def analyze_document(file: UploadFile = File(...)):
+async def analyze_document(http_request: Request, file: UploadFile = File(...)):
+    _check_rate_limit(http_request)
     if not file.filename:
         raise HTTPException(status_code=400, detail="No file was provided.")
     ext = Path(file.filename).suffix.lower()
@@ -211,10 +242,31 @@ async def analyze_document(file: UploadFile = File(...)):
 
 
 @router.post("/documents/analyze-text", response_model=AnalysisResponse)
-async def analyze_text(request: TextAnalysisRequest):
+async def analyze_text(http_request: Request, request: TextAnalysisRequest):
+    _check_rate_limit(http_request)
     cleaned = request.text.replace("\r\n", "\n").replace("\r", "\n")
     worker_future = _submit_analysis(_run_analysis, cleaned, request.filename or "pasted-text.txt")
     try:
         return await asyncio.wait_for(asyncio.wrap_future(worker_future), timeout=settings.ANALYSIS_TIMEOUT_SECONDS)
     except asyncio.TimeoutError as exc:
         raise HTTPException(status_code=504, detail="Analysis exceeded the processing time limit. Try a smaller document.") from exc
+
+
+def _process_url(url: str) -> AnalysisResponse:
+    try:
+        text, label, url_warnings = fetch_policy_url(url)
+    except DocumentLimitError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    except DocumentParsingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _run_analysis(text, label, extraction_warnings=url_warnings)
+
+
+@router.post("/documents/analyze-url", response_model=AnalysisResponse)
+async def analyze_url(http_request: Request, request: UrlAnalysisRequest):
+    _check_rate_limit(http_request)
+    worker_future = _submit_analysis(_process_url, request.url)
+    try:
+        return await asyncio.wait_for(asyncio.wrap_future(worker_future), timeout=settings.ANALYSIS_TIMEOUT_SECONDS)
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(status_code=504, detail="Analysis exceeded the processing time limit. Try pasting the text instead.") from exc

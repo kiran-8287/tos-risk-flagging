@@ -3,6 +3,7 @@ from app.services.review import assess
 from typing import List, Dict
 from app.ml.model_loader import model_loader
 from app.services.clause_segmenter import Clause
+from app.services.policy_signals import is_caption
 
 
 class Predictor:
@@ -15,19 +16,45 @@ class Predictor:
     def predict(self, clauses: List[Clause]) -> List[Dict]:
         if self._model is None or self._vectorizer is None:
             self._model, self._vectorizer = model_loader.load()
-        texts = [c.text for c in clauses]
-        tfidf = self._vectorizer.transform(texts)
+        scoring_texts = [
+            f"{c.context_prefix} {c.text}" if getattr(c, "context_prefix", None) else c.text
+            for c in clauses
+        ]
+        tfidf = self._vectorizer.transform(scoring_texts)
         lexical = self._model.decision_function(tfidf)
         weights, bias = classifier()
-        semantic = embed(texts) @ weights.T + bias
+        semantic = embed(scoring_texts) @ weights.T + bias
 
         results = []
-        for clause, words, meaning in zip(clauses, lexical, semantic):
+        for index, (clause, scoring_text, words, meaning) in enumerate(
+            zip(clauses, scoring_texts, lexical, semantic)
+        ):
+            if is_caption(clause.text):
+                results.append({
+                    "id": clause.clause_id,
+                    "text": clause.text,
+                    "label": "Neutral",
+                    "category": "Heading / Caption",
+                    "explanation": "This short line appears to be a section heading or caption.",
+                    "needsReview": False,
+                    "section": clause.section,
+                    "startOffset": clause.start_offset,
+                    "endOffset": clause.end_offset,
+                })
+                continue
+            previous_text = ""
+            if index and clauses[index - 1].section == clause.section:
+                previous_text = clauses[index - 1].text
+            assessment = assess(scoring_text, words, meaning, previous_text)
+            if getattr(clause, "context_prefix", None):
+                assessment["explanation"] = (
+                    f"{assessment['explanation']} (Read with lead-in: \"{clause.context_prefix}\")"
+                )
             results.append(
                 {
                     "id": clause.clause_id,
                     "text": clause.text,
-                    **assess(clause.text, words, meaning),
+                    **assessment,
                     "section": clause.section,
                     "startOffset": clause.start_offset,
                     "endOffset": clause.end_offset,

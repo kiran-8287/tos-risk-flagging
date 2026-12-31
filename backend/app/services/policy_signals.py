@@ -18,6 +18,7 @@ CAPTION = re.compile(
     r"registration|account(?:s| creation)?|access|software|feedback|accuracy|"
     r"domains|content|features|privacy|data (?:collection|use|sharing)|security|"
     r"services?|service credits|agreements?|billing|fees|payments?|refunds|"
+    r"sharing information|information sharing|"
     r"subscription(?:s| content| term)?|cancellation(?: rights)?|renewal|"
     r"termination|suspension|appeals?|changes|discontinuation|indemnity|"
     r"disclaimer|warranties|limitation|liability|dispute resolution|"
@@ -31,6 +32,7 @@ CAPTION = re.compile(
 
 def is_caption(text):
     value = normalize(text).rstrip(".")
+    value = re.sub(r"^\s*\d+(?:\.\d+)*[.)]?\s+", "", value)
     if len(value) > 76 or "\n" in text.strip() or any(c in value for c in "!?;:"):
         return False
     parts = re.split(r"(?:,\s*(?:and )?| (?:of|on|and|or|to) )", value)
@@ -92,23 +94,48 @@ INFORMATION = re.compile(
     r".{0,55}(?:may not apply to you|govern use of|license terms apply))"
 )
 
+# One ordered registry is the source of truth for deterministic labels. Explicit
+# adverse rules precede protections so a promise elsewhere cannot erase a risk.
+# The final entries retain the original review.py topics absent from these rules.
+RULES = [
+    ("Risky", "Restricted control", r"\b(?:you|customers?) (?:cannot|may not|can't|are not allowed to) (?:cancel|appeal|delete|opt out)",
+     "Restricts cancellation, deletion or access to a remedy."),
+    ("Safe", "Explicit protection", r"\bwe (?:will |shall |do |can )?(?:never|not) (?:suspend|terminate|delete|share|sell|revoke|disable)\b",
+     "The provider expressly rules out this action."),
+    *(("Risky", topic, pattern, hint) for topic, pattern, hint in RISKS),
+    *(("Safe", topic, pattern, hint) for topic, pattern, hint in PROTECTIONS),
+    ("Risky", "Data sales", r"\b(?:sell|moneti[sz]e|sold|commercially exploit)\b.{0,50}\b(?:information|data|profiles?)\b|\b(?:information|data|profiles?)\b.{0,40}\b(?:sold|moneti[sz]ed)\b",
+     "Check whether personal information can be sold or monetized."),
+    ("Risky", "Renewal", r"automatic(?:ally)?\s+(?:renew|charg)|renew\w* automatically",
+     "Check when recurring charges start and how to cancel."),
+    ("Risky", "Refunds", r"\b(?:non[- ]?\s*refundable|no refunds?|(?:fees|payments|charges).{0,25}not be refunded|will not (?:issue|provide) refunds?)\b",
+     "Check which payments can be recovered after cancellation."),
+    ("Risky", "Indemnity", r"\bindemnify\b|hold .{1,40}harmless",
+     "Check who must cover claims, losses or legal expenses."),
+    ("Risky", "Content rights", r"(?:perpetual|irrevocable).{0,90}licen[cs]e",
+     "Check whether rights over your content continue after you leave."),
+    ("Risky", "Retention", r"(?:store|keep|retain).{0,60}(?:indefinitely|forever)",
+     "Check whether retained information has a deletion deadline."),
+    ("Risky", "Fee changes", r"(?:increase in fees|change.{0,18}(?:our |the )?(?:fees|prices))",
+     "Check notice periods and whether continued use accepts a price increase."),
+    ("Risky", "Model training", r"(?:input|output|content|data|materials).{0,65}(?:train.{0,35}model|model training)",
+     "Check what is used for training and whether you can opt out."),
+    ("Neutral", "Information", INFORMATION.pattern,
+     "Describes scope, procedure or background without a clear individual safeguard or burden."),
+]
+
 
 def interpret(text, previous=""):
     v = normalize(text)
-    if re.search(r"\b(?:you|customers?) (?:cannot|may not|can't|are not allowed to) (?:cancel|appeal|delete|opt out)", v):
-        return "Risky", "Restricted control", "Restricts cancellation, deletion or access to a remedy."
-    if re.search(r"\bwe (?:will |shall |do |can )?(?:never|not) (?:suspend|terminate|delete|share|sell|revoke|disable)", v):
-        if not re.search(r"\b(unless|except|but|however|without|if)\b", v):
-            return "Safe", "Explicit protection", "The provider expressly rules out this action."
-        return "Neutral", "Qualified promise", "Read the exception before relying on this promise."
-    protect = next(((topic, hint) for topic, regex, hint in PROTECTIONS if re.search(regex, v)), None)
-    risk = next(((topic, hint) for topic, regex, hint in RISKS if re.search(regex, v)), None)
-    if risk and not (protect and protect[0] == "Reimbursement" and "discontinue" in v):
-        return "Risky", *risk
-    if protect:
-        return "Safe", *protect
-    if re.search(r"(?:suspend|terminate|delete).{0,70}(?:if|when|determine):$", previous) and re.search(r"(?:risk|harm|discretion)", v):
+    conditional = re.search(r"\b(unless|except|but|however|without|if|consent|permission|opt out)\b", v)
+    for label, category, pattern, hint in RULES:
+        if not re.search(pattern, v):
+            continue
+        if category == "Explicit protection" and conditional:
+            return "Neutral", "Qualified promise", "Read the exception before relying on this promise."
+        if category == "Information" and re.search(r"\b(?:terminate|sell|waive|indemnify|liable|suspend|irrevocable|non-refundable)\b", v):
+            continue
+        return label, category, hint
+    if re.search(r"(?:suspend|terminate|delete).{0,70}(?:if|when|determine):$", normalize(previous)) and re.search(r"(?:risk|harm|discretion)", v):
         return "Risky", "Enforcement grounds", "The preceding enforcement power depends on a broad assessment of harm."
-    if INFORMATION.search(v) and not re.search(r"\b(?:terminate|sell|waive|indemnify|liable|suspend|irrevocable|non-refundable)\b", v):
-        return "Neutral", "Information", "Describes scope, procedure or background without a clear individual safeguard or burden."
     return None

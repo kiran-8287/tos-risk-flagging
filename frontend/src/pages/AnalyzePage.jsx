@@ -12,6 +12,7 @@ export default function Analyze({ onResult }) {
   const [mode, setMode] = useState('file');
   const [file, setFile] = useState(null);
   const [text, setText] = useState('');
+  const [url, setUrl] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [progressStage, setProgressStage] = useState('');
@@ -78,6 +79,13 @@ export default function Analyze({ onResult }) {
       setError(`Enter at least ${MIN_TEXT} characters.`);
       return;
     }
+    if (mode === 'url') {
+      const trimmedUrl = url.trim();
+      if (!/^https?:\/\/.+\..+/i.test(trimmedUrl)) {
+        setError('Enter a valid http:// or https:// policy URL.');
+        return;
+      }
+    }
 
     setBusy(true);
     clearProgressTimers();
@@ -86,6 +94,11 @@ export default function Analyze({ onResult }) {
       timersRef.current.push(
         window.setTimeout(() => setProgressStage('Running OCR and extracting clauses…'), 850),
         window.setTimeout(() => setProgressStage('Scoring clauses locally…'), 4200),
+      );
+    } else if (mode === 'url') {
+      setProgressStage('Fetching policy page…');
+      timersRef.current.push(
+        window.setTimeout(() => setProgressStage('Extracting text and scoring clauses…'), 1200),
       );
     } else {
       setProgressStage('Segmenting clauses…');
@@ -100,6 +113,12 @@ export default function Analyze({ onResult }) {
         const body = new FormData();
         body.append('file', file);
         data = await request('/api/v1/documents/analyze', { method: 'POST', body });
+      } else if (mode === 'url') {
+        data = await request('/api/v1/documents/analyze-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: url.trim() }),
+        });
       } else {
         data = await request('/api/v1/documents/analyze-text', {
           method: 'POST',
@@ -123,11 +142,16 @@ export default function Analyze({ onResult }) {
     }
   }
 
+  const hasInput =
+    (mode === 'file' && Boolean(file)) ||
+    (mode === 'text' && text.trim().length >= MIN_TEXT) ||
+    (mode === 'url' && /^https?:\/\/.+/i.test(url.trim()));
+
   const mood = busy
     ? 'working'
     : error
       ? 'risky'
-      : file || text.trim().length >= MIN_TEXT
+      : hasInput
         ? 'safe'
         : 'curious';
 
@@ -137,7 +161,7 @@ export default function Analyze({ onResult }) {
       ? 'Hit a snag!'
       : apiState.status === 'offline'
         ? 'Server asleep!'
-        : file || text.trim().length >= MIN_TEXT
+        : hasInput
           ? 'Ready to scan!'
           : 'Drop one here!';
 
@@ -230,6 +254,19 @@ export default function Analyze({ onResult }) {
                 >
                   Paste text
                 </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'url'}
+                  className={mode === 'url' ? 'active' : ''}
+                  disabled={busy}
+                  onClick={() => {
+                    setMode('url');
+                    setError('');
+                  }}
+                >
+                  Paste URL
+                </button>
               </div>
 
               <form onSubmit={submit}>
@@ -310,7 +347,7 @@ export default function Analyze({ onResult }) {
                       )}
                     </div>
                   </>
-                ) : (
+                ) : mode === 'text' ? (
                   <div className="paste-input">
                     <label htmlFor="policy">Policy text</label>
                     <textarea
@@ -328,6 +365,22 @@ export default function Analyze({ onResult }) {
                       <span>Minimum {MIN_TEXT}</span>
                     </div>
                   </div>
+                ) : (
+                  <div className="paste-input url-input-wrap">
+                    <label htmlFor="policy-url">Policy webpage URL</label>
+                    <input
+                      id="policy-url"
+                      type="url"
+                      value={url}
+                      disabled={busy}
+                      onChange={(event) => setUrl(event.target.value)}
+                      placeholder="https://example.com/privacy"
+                    />
+                    <p className="url-hint">
+                      Fetches public HTML or plain-text policy pages cleanly. If a site blocks
+                      automated access or relies on JavaScript, paste the text instead.
+                    </p>
+                  </div>
                 )}
 
                 {error && (
@@ -343,7 +396,7 @@ export default function Analyze({ onResult }) {
 
                 <button
                   className="hero-cta-dark analyze-submit"
-                  disabled={busy || (mode === 'file' && !file) || (mode === 'text' && text.trim().length < MIN_TEXT)}
+                  disabled={busy || !hasInput}
                 >
                   {busy ? progressStage || 'Analyzing…' : 'Analyze document'}{' '}
                   {!busy && <FiArrowRight aria-hidden="true" />}

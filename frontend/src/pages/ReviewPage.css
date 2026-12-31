@@ -71,18 +71,17 @@
 }
 
 /* ==================== TOP EDITORIAL HEADER ==================== */
-.mg-header-wrap {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding-top: clamp(24px, 3.5vw, 38px);
-}
-
 .mg-header {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 20px;
+  gap: 24px;
   flex-wrap: wrap;
+}
+
+.mg-title-block {
+  flex: 1 1 320px;
+  min-width: 0;
 }
 
 .mg-fileline {
@@ -112,6 +111,14 @@
   line-height: 1.04;
   margin: 0;
   color: var(--mg-ink);
+}
+
+.mg-assessment {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #1c3152;
+  max-width: 62ch;
 }
 
 .mg-header-actions {
@@ -533,6 +540,34 @@
 
 .mg-find-close:hover {
   background: var(--mg-desk);
+}
+
+/* Document extraction / language warning banner */
+.mg-warning-strip {
+  max-width: 1120px;
+  margin: 20px auto 0;
+  padding: 11px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #fff4db;
+  border: 1.5px solid #e5a020;
+  border-radius: 10px;
+  color: #704500;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.mg-warning-strip > svg {
+  flex-shrink: 0;
+  color: #b37400;
+}
+
+.mg-warning-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
 
 /* Empty filter banner */

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  FiAlertTriangle,
   FiArrowDown,
   FiArrowUp,
   FiCrosshair,
@@ -16,6 +17,8 @@ import "./ReviewPage.css";
 const SAMPLE_DOCUMENT = {
   filename: "example-policy.txt",
   title: "Privacy policy",
+  overallAssessment:
+    "A moderate number of clauses were flagged as risky. Consider reviewing these clauses carefully.",
   sections: [
     {
       heading: "1. About this policy",
@@ -254,6 +257,7 @@ export default function ReviewPage({
   const [showHighlights, setShowHighlights] = useState(true);
   const [fontSize, setFontSize] = useState(18);
   const [exportOpen, setExportOpen] = useState(false);
+  const [warningsDismissed, setWarningsDismissed] = useState(false);
   const [noteTop, setNoteTop] = useState(0);
   const [offscreenDir, setOffscreenDir] = useState(null); // 'above' | 'below' | null
 
@@ -580,6 +584,18 @@ export default function ReviewPage({
       ? selectedClause.label.toLowerCase()
       : "curious";
 
+  // Surface document-level extraction/language notices prominently while keeping
+  // static model-card caveats tucked under Model details.
+  const docWarnings = useMemo(() => {
+    const raw = documentData.warnings ?? [];
+    return raw.filter(
+      (msg) =>
+        !/case-derived benchmark|calibrated probabilities|locked-test evaluation|A Risky prediction can be false/i.test(
+          msg,
+        ),
+    );
+  }, [documentData.warnings]);
+
   return (
     <main className="mg-page">
       <div className="mg-header-wrap">
@@ -590,6 +606,9 @@ export default function ReviewPage({
               {illustrative && <span className="mg-sample-badge">Illustrative sample</span>}
             </div>
             <h1>{documentData.title ?? "Document review"}</h1>
+            {documentData.overallAssessment && (
+              <p className="mg-assessment">{documentData.overallAssessment}</p>
+            )}
           </div>
 
           <div className="mg-header-actions">
@@ -830,6 +849,25 @@ export default function ReviewPage({
           </div>
         )}
       </div>
+
+      {!warningsDismissed && docWarnings.length > 0 && (
+        <div className="mg-warning-strip" role="status">
+          <FiAlertTriangle aria-hidden="true" />
+          <div className="mg-warning-copy">
+            {docWarnings.map((warning, index) => (
+              <span key={index}>{warning}</span>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="mg-find-close"
+            onClick={() => setWarningsDismissed(true)}
+            aria-label="Dismiss document notices"
+          >
+            <FiX aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {isFiltering && orderedMatches.length === 0 && (
         <div className="mg-empty-banner" role="status">

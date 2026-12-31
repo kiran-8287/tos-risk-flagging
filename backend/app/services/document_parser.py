@@ -1,5 +1,6 @@
 import re
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from pathlib import Path
 
 from app.core.config import settings
@@ -21,6 +22,13 @@ class DocumentParser(ABC):
     @abstractmethod
     def parse(self, file_path: str) -> str:
         """Return extracted text, or raise a useful DocumentParsingError."""
+
+
+@dataclass
+class ParsedDocument:
+    text: str
+    page_ranges: list[tuple[int, int, int]]
+    warnings: list[str]
 
 
 def _page_separator(previous, following):
@@ -47,10 +55,13 @@ class PdfParser(DocumentParser):
         self.max_chars = max_chars
 
     def parse(self, file_path: str) -> str:
-        text, _page_ranges = self.parse_with_metadata(file_path)
-        return text
+        return self.parse_with_details(file_path).text
 
     def parse_with_metadata(self, file_path: str) -> tuple[str, list[tuple[int, int, int]]]:
+        parsed = self.parse_with_details(file_path)
+        return parsed.text, parsed.page_ranges
+
+    def parse_with_details(self, file_path: str) -> ParsedDocument:
         try:
             from pypdf import PdfReader
             reader = PdfReader(file_path, strict=True)
@@ -64,33 +75,65 @@ class PdfParser(DocumentParser):
                     raise DocumentParsingError("Encrypted PDFs are not supported.") from exc
             if len(reader.pages) > self.max_pages:
                 raise DocumentLimitError(f"PDF exceeds the {self.max_pages}-page limit.")
-            text_parts = []
+            pages: list[tuple[int, str, bool]] = []
             scanned = 0
-            char_count = 0
-            page_ranges: list[tuple[int, int, int]] = []
+            ocr_pages: list[int] = []
+            raw_char_count = 0
             for page_number, page in enumerate(reader.pages, start=1):
                 page_text = page.extract_text() or ""
+                used_ocr = False
                 if not page_text.strip() and page.get("/Resources") and page["/Resources"].get("/XObject"):
                     from app.services.ocr import recognize
                     scanned += 1
                     if scanned > 10:
                         raise DocumentLimitError("Split scanned PDFs into at most ten image pages per upload.")
                     page_text = recognize(file_path, page_number - 1)
+                    used_ocr = True
+                    ocr_pages.append(page_number)
                     if not page_text.strip():
                         raise DocumentParsingError(f"OCR found no readable text on page {page_number}.")
                 # Ignore an isolated page counter before joining wrapped paragraphs.
                 page_text = re.sub(rf"\n[ \t]*{page_number}\s*$", "", page_text)
-                if page_text and text_parts:
-                    separator = _page_separator(text_parts[-1], page_text)
-                    char_count += len(separator)
+                raw_char_count += len(page_text)
+                if raw_char_count > self.max_chars:
+                    raise DocumentLimitError("Extracted text exceeds the 2,000,000-character limit.")
+                pages.append((page_number, page_text, used_ocr))
+
+            repeated = _repeated_margin_lines(pages)
+            cleaned_pages: list[tuple[int, str, bool]] = []
+            for page_number, page_text, used_ocr in pages:
+                lines = page_text.splitlines()
+                while lines and not lines[0].strip():
+                    lines.pop(0)
+                while lines and not lines[-1].strip():
+                    lines.pop()
+                if lines and lines[0].strip().casefold() in repeated:
+                    lines.pop(0)
+                if lines and lines[-1].strip().casefold() in repeated:
+                    lines.pop()
+                page_text = "\n".join(lines)
+                page_text = page_text.replace("\u00ad", "")
+                page_text = re.sub(r"(?<=[A-Za-z])-\n(?=[a-z])", "", page_text)
+                cleaned_pages.append((page_number, page_text, used_ocr))
+
+            text_parts: list[str] = []
+            page_ranges: list[tuple[int, int, int]] = []
+            char_count = 0
+            previous_text = ""
+            for page_number, page_text, _used_ocr in cleaned_pages:
+                if not page_text:
+                    continue
+                if previous_text:
+                    separator = _page_separator(previous_text, page_text)
                     text_parts.append(separator)
+                    char_count += len(separator)
+                page_start = char_count
+                text_parts.append(page_text)
                 char_count += len(page_text)
                 if char_count > self.max_chars:
                     raise DocumentLimitError("Extracted text exceeds the 2,000,000-character limit.")
-                if page_text:
-                    page_start = char_count - len(page_text)
-                    page_ranges.append((page_number, page_start, page_start + len(page_text)))
-                    text_parts.append(page_text)
+                page_ranges.append((page_number, page_start, char_count))
+                previous_text = page_text
         except DocumentParsingError:
             raise
         except Exception as exc:
@@ -101,7 +144,11 @@ class PdfParser(DocumentParser):
             raise UnsupportedScannedPDFError(
                 "No selectable text was found. OCR is not enabled for pages without image objects."
             )
-        return text, page_ranges
+        warnings = []
+        if ocr_pages:
+            page_list = ", ".join(str(page) for page in ocr_pages)
+            warnings.append(f"Local OCR was used on page{'s' if len(ocr_pages) != 1 else ''} {page_list}; verify scanned wording.")
+        return ParsedDocument(text=text, page_ranges=page_ranges, warnings=warnings)
 
 
 class DocxParser(DocumentParser):
@@ -109,16 +156,51 @@ class DocxParser(DocumentParser):
         self.max_chars = max_chars
 
     def parse(self, file_path: str) -> str:
+        return self.parse_with_details(file_path).text
+
+    def parse_with_details(self, file_path: str) -> ParsedDocument:
         try:
             from docx import Document
+            from docx.oxml.table import CT_Tbl
+            from docx.oxml.text.paragraph import CT_P
+            from docx.table import Table
+            from docx.text.paragraph import Paragraph
+
             doc = Document(file_path)
-            paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
-            text = "\n\n".join(paragraphs)
+            blocks: list[str] = []
+            char_count = 0
+            for child in doc.element.body.iterchildren():
+                if isinstance(child, CT_P):
+                    para_text = Paragraph(child, doc).text.strip()
+                    if para_text:
+                        char_count += len(para_text) + (2 if blocks else 0)
+                        if char_count > self.max_chars:
+                            raise DocumentLimitError("Extracted text exceeds the 2,000,000-character limit.")
+                        blocks.append(para_text)
+                elif isinstance(child, CT_Tbl):
+                    table = Table(child, doc)
+                    for row in table.rows:
+                        cells: list[str] = []
+                        last_cell = None
+                        for cell in row.cells:
+                            val = " ".join(cell.text.split())
+                            if val and val != last_cell:
+                                cells.append(val)
+                            last_cell = val
+                        if cells:
+                            row_text = " — ".join(cells)
+                            char_count += len(row_text) + (2 if blocks else 0)
+                            if char_count > self.max_chars:
+                                raise DocumentLimitError("Extracted text exceeds the 2,000,000-character limit.")
+                            blocks.append(row_text)
+            text = "\n\n".join(blocks)
+        except DocumentLimitError:
+            raise
         except Exception as exc:
             raise DocumentParsingError("This DOCX file is corrupt or could not be read.") from exc
         if len(text) > self.max_chars:
             raise DocumentLimitError("Extracted text exceeds the 2,000,000-character limit.")
-        return text
+        return ParsedDocument(text=text, page_ranges=[], warnings=[])
 
 
 class TxtParser(DocumentParser):
@@ -126,6 +208,9 @@ class TxtParser(DocumentParser):
         self.max_chars = max_chars
 
     def parse(self, file_path: str) -> str:
+        return self.parse_with_details(file_path).text
+
+    def parse_with_details(self, file_path: str) -> ParsedDocument:
         path = Path(file_path)
         try:
             # Read one extra character so oversized files are rejected without
@@ -142,7 +227,7 @@ class TxtParser(DocumentParser):
             raise DocumentParsingError("Text file could not be read.") from exc
         if len(text) > self.max_chars:
             raise DocumentLimitError("Extracted text exceeds the 2,000,000-character limit.")
-        return text
+        return ParsedDocument(text=text, page_ranges=[], warnings=[])
 
 
 def get_parser(file_extension: str) -> DocumentParser:

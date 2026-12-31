@@ -31,3 +31,24 @@ def is_safe_path(path: str, base_dir: str) -> bool:
     real_path = os.path.realpath(path)
     real_base = os.path.realpath(base_dir)
     return real_path.startswith(real_base)
+
+
+_ENGLISH_FUNCTION_WORDS = {
+    "the", "and", "of", "to", "you", "we", "your", "our", "or", "in",
+    "is", "for", "with", "that", "may", "this", "by", "on", "as", "are",
+}
+
+
+def looks_non_english(text: str) -> bool:
+    """Lightweight English check to warn users before misclassifying foreign text."""
+    letters = [ch for ch in text if ch.isalpha()]
+    if len(letters) < 80:
+        return False
+    ascii_letters = sum(1 for ch in letters if ch.isascii())
+    if ascii_letters / len(letters) < 0.82:
+        return True
+    words = re.findall(r"[A-Za-z']+", text.lower())
+    if len(words) < 20:
+        return False
+    english_hits = sum(1 for word in words if word in _ENGLISH_FUNCTION_WORDS)
+    return (english_hits / len(words)) < 0.14
