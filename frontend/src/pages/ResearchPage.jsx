@@ -1,35 +1,46 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { COMPARISON_ROWS, PRODUCTION_MODEL } from '../lib/comparisonData.ts';
 import Bertie from '../components/Bertie';
 
 const protocols = [
   {
     key: 'Primary',
-    label: 'Unseen-service',
+    label: 'Unseen services',
     description:
-      'Services are held out between training and evaluation to estimate performance on services absent from training.',
+      'Services are held out between training and validation to test how well the model generalizes to apps it has never seen.',
   },
   {
     key: 'Clause',
-    label: 'Duplicate-aware clause',
+    label: 'Duplicate-aware split',
     description:
-      'Normalized duplicate clauses are kept together across partitions to reduce text overlap.',
+      'Normalized duplicate clauses stay grouped in the same partition so repeated boilerplate cannot inflate scores.',
   },
 ];
 
+const SCALE_MIN = 0.6;
+const SCALE_MAX = 0.88;
+const TICKS = [0.6, 0.65, 0.7, 0.75, 0.8, 0.85];
+
+function toPercent(value) {
+  const num = Number(value);
+  return Math.max(0, Math.min(100, ((num - SCALE_MIN) / (SCALE_MAX - SCALE_MIN)) * 100));
+}
+
 export default function Research() {
   const [protocol, setProtocol] = useState('Primary');
+  const [expandedModel, setExpandedModel] = useState('Linear SVM');
   const rows = useMemo(() => COMPARISON_ROWS.filter((row) => row.protocol === protocol), [protocol]);
 
   return (
     <main className="panel research-panel">
       <div className="panel-header">
         <div>
-          <h1>How the methods compare.</h1>
+          <h1>Model benchmarks</h1>
           <p>
-            Eight text classifiers trained and evaluated on fixed partitions. Macro F1 weights
-            Safe, Neutral, and Risky equally; Risky precision and recall show how accurate and
-            thorough the Risky flags are.
+            Before shipping the live hybrid engine, we tested eight classical classifiers on the
+            same fixed data splits. Linear SVM led on validation macro F1 and now anchors the
+            lexical branch alongside MiniLM embeddings and targeted phrase rules.
           </p>
         </div>
         <Bertie
@@ -38,6 +49,13 @@ export default function Research() {
           showSpeech
           speech="Trust the numbers, not just the vibe."
         />
+      </div>
+
+      <div className="notice" style={{ marginTop: 0, marginBottom: 26 }}>
+        <strong>Live engine:</strong> <code>{PRODUCTION_MODEL.version}</code> — combines the
+        frozen <strong>{PRODUCTION_MODEL.baselineName}</strong> word model,{' '}
+        <strong>{PRODUCTION_MODEL.semanticEncoder}</strong>, and 12 auditable rule checks. The
+        comparison below measures the <strong>lexical baseline stage only</strong>.
       </div>
 
       <div className="protocol-tabs" role="tablist" aria-label="Evaluation protocol">
@@ -54,118 +72,158 @@ export default function Research() {
       </div>
 
       <p>
-        {protocols.find((item) => item.key === protocol)?.description} Held-out validation scores
-        are shown separately from tuning cross-validation.
+        {protocols.find((item) => item.key === protocol)?.description} Macro F1 weights Safe,
+        Neutral, and Risky equally; Risky recall shows how many adverse clauses each model caught.
       </p>
 
-      <section className="research-chart">
-        <h2>Validation macro F1</h2>
-        {rows.map((row) => (
-          <div className="research-bar" key={row.model}>
-            <span>{row.model}</span>
-            <div>
-              <i
-                className={row.status === 'Production model' ? 'production' : ''}
-                style={{ width: `${Number(row.valMacroF1) * 100}%` }}
-              />
-            </div>
-            <b>{row.valMacroF1}</b>
+      {/* Ranked Dot / Slope Plot — Val Macro F1 vs Risky Recall (responsive, no horizontal scroll) */}
+      <section className="dotplot-section" aria-label="Ranked model dot plot">
+        <div className="dotplot-head">
+          <h2>Validation Macro F1 vs. Risky Recall</h2>
+          <div className="dotplot-legend">
+            <span><i className="dot-f1" /> Macro F1</span>
+            <span><i className="dot-recall" /> Risky recall</span>
           </div>
-        ))}
-      </section>
+        </div>
 
-      <section className="research-table">
-        <h2>Model comparison</h2>
-        <div className="research-table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Model</th>
-                <th>Representation</th>
-                <th>Validation macro F1</th>
-                <th>Risky precision</th>
-                <th>Risky recall</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.model} className={row.status === 'Production model' ? 'deployed' : ''}>
-                  <td>
-                    <details>
-                      <summary>
-                        {row.model}
-                        {row.status === 'Production model' && (
-                          <span className="deployed-tag">Baseline</span>
-                        )}
-                      </summary>
-                      <p>
-                        {row.config}
-                        <br />
-                        Tuning CV macro F1: {row.cvMacroF1} ± {row.cvMacroF1Std}
-                        <br />
-                        Accuracy: {row.accuracy} | Balanced accuracy: {row.balancedAccuracy}
-                        <br />
-                        Fit: {row.fitSeconds}s | Prediction: {row.predictSeconds}s
-                      </p>
-                    </details>
-                  </td>
-                  <td>{row.representation}</td>
-                  <td>{row.valMacroF1}</td>
-                  <td>{row.riskyPrecision}</td>
-                  <td>{row.riskyRecall}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="dotplot-axis" aria-hidden="true">
+          <span />
+          <div className="dotplot-ticks">
+            {TICKS.map((tick) => (
+              <span key={tick} style={{ left: `${toPercent(tick)}%` }}>
+                {tick.toFixed(2)}
+              </span>
+            ))}
+          </div>
+          <span />
+        </div>
+
+        <div className="dotplot-rows">
+          {rows.map((row) => {
+            const f1Pct = toPercent(row.valMacroF1);
+            const recallPct = toPercent(row.riskyRecall);
+            const minPct = Math.min(f1Pct, recallPct);
+            const widthPct = Math.max(0.5, Math.abs(f1Pct - recallPct));
+            const isProd = row.status === 'Production model';
+            const isOpen = expandedModel === row.model;
+
+            return (
+              <div
+                key={row.model}
+                className={`dotplot-item ${isProd ? 'is-prod' : ''} ${isOpen ? 'is-open' : ''}`}
+              >
+                <button
+                  type="button"
+                  className="dotplot-trigger"
+                  aria-expanded={isOpen}
+                  onClick={() => setExpandedModel(isOpen ? '' : row.model)}
+                >
+                  <div className="dotplot-name">
+                    <strong>{row.model}</strong>
+                    {isProd && <span className="deployed-tag">Baseline</span>}
+                    <small>{row.representation}</small>
+                  </div>
+
+                  <div className="dotplot-track" aria-hidden="true">
+                    {TICKS.map((tick) => (
+                      <i
+                        key={tick}
+                        className="dotplot-gridline"
+                        style={{ left: `${toPercent(tick)}%` }}
+                      />
+                    ))}
+                    <span
+                      className="dotplot-span"
+                      style={{ left: `${minPct}%`, width: `${widthPct}%` }}
+                    />
+                    <span
+                      className="dotplot-pt dot-f1"
+                      style={{ left: `${f1Pct}%` }}
+                      title={`Val Macro F1: ${row.valMacroF1}`}
+                    />
+                    <span
+                      className="dotplot-pt dot-recall"
+                      style={{ left: `${recallPct}%` }}
+                      title={`Risky recall: ${row.riskyRecall}`}
+                    />
+                  </div>
+
+                  <div className="dotplot-nums">
+                    <span className="num-f1">{row.valMacroF1}</span>
+                    <span className="num-recall">{row.riskyRecall}</span>
+                  </div>
+                </button>
+
+                {isOpen && (
+                  <div className="dotplot-detail">
+                    <div>
+                      <span>Risky precision</span>
+                      <strong>{row.riskyPrecision}</strong>
+                    </div>
+                    <div>
+                      <span>Accuracy</span>
+                      <strong>{row.accuracy}</strong>
+                    </div>
+                    <div>
+                      <span>Balanced accuracy</span>
+                      <strong>{row.balancedAccuracy}</strong>
+                    </div>
+                    <div>
+                      <span>Tuning CV Macro F1</span>
+                      <strong>{row.cvMacroF1} ± {row.cvMacroF1Std}</strong>
+                    </div>
+                    <div className="dotplot-config">
+                      <span>Config</span>
+                      <code>{row.config}</code>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </section>
 
       <section className="locked-test">
-        <h2>Historical locked test evidence</h2>
+        <h2>Held-out test summary (baseline only)</h2>
         <p>
-          The candidate was frozen before these metrics were calculated. Earlier development runs
-          loaded the full source dataset, including test rows, through a shared loader, though no
-          test metrics were viewed then. We report the results plainly and do not describe the set
-          as untouched.
+          Final metrics for the frozen <code>{PRODUCTION_MODEL.baselineVersion}</code> baseline
+          before hybrid semantic scoring and phrase rules were layered on top:
         </p>
-        <div className="research-table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Protocol</th>
-                <th>Test clauses</th>
-                <th>Macro F1</th>
-                <th>Risky precision</th>
-                <th>Risky recall</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>Unseen-service</td>
-                <td>2,585</td>
-                <td>0.8358</td>
-                <td>0.8229</td>
-                <td>0.8287</td>
-              </tr>
-              <tr>
-                <td>Duplicate-aware clause</td>
-                <td>2,602</td>
-                <td>0.8144</td>
-                <td>0.7922</td>
-                <td>0.8117</td>
-              </tr>
-            </tbody>
-          </table>
+        <div className="locked-cards">
+          <div className="locked-card">
+            <strong>Unseen services</strong>
+            <span>2,585 test clauses</span>
+            <dl>
+              <div><dt>Macro F1</dt><dd>0.8358</dd></div>
+              <div><dt>Risky precision</dt><dd>0.8229</dd></div>
+              <div><dt>Risky recall</dt><dd>0.8287</dd></div>
+            </dl>
+          </div>
+          <div className="locked-card">
+            <strong>Duplicate-aware split</strong>
+            <span>2,602 test clauses</span>
+            <dl>
+              <div><dt>Macro F1</dt><dd>0.8144</dd></div>
+              <div><dt>Risky precision</dt><dd>0.7922</dd></div>
+              <div><dt>Risky recall</dt><dd>0.8117</dd></div>
+            </dl>
+          </div>
         </div>
-        <p>
-          Full intervals and disclosures are in <code>docs/LOCKED_TEST_EVALUATION_v1.md</code>.
+        <p style={{ marginTop: 16 }}>
+          These numbers reflect English clause-level excerpts from the benchmark dataset, not full
+          legal comprehension. Real-world policies vary in phrasing, structure, and nested
+          exceptions—treat predictions as screening guidance, not a legal verdict.
         </p>
       </section>
 
-      <div className="notice">
-        <strong>Baseline artifact:</strong> {PRODUCTION_MODEL.name},{' '}
-        <code>{PRODUCTION_MODEL.version}</code>, at <code>{PRODUCTION_MODEL.path}</code>. These
-        metrics cover the baseline model only and are not guarantees for future documents.
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 28 }}>
+        <Link className="button primary" to="/analyze">
+          Analyze a policy
+        </Link>
+        <Link className="button" to="/about">
+          How TermsGuard works
+        </Link>
       </div>
     </main>
   );

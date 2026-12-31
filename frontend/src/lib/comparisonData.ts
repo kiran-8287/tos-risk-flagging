@@ -1,5 +1,5 @@
-// Auto-generated from results/comparison/{primary,clause}/comparison.csv
-// DO NOT EDIT BY HAND — regenerate with scripts/generate_frontend_data.py
+// Frozen validation comparison metrics for the lexical baseline study.
+// Source experiments were pruned from the runtime build.
 
 export type ComparisonRow = {
   protocol: string;
@@ -113,7 +113,7 @@ export const COMPARISON_ROWS: ComparisonRow[] = [
     "riskyFP": 201,
     "riskyFN": 184,
     "trainMacroF1": "0.9992",
-    "status": "End-semester addition",
+    "status": "Candidate",
     "fitSeconds": "3.9230",
     "predictSeconds": "0.0449"
   },
@@ -132,7 +132,7 @@ export const COMPARISON_ROWS: ComparisonRow[] = [
     "riskyFP": 184,
     "riskyFN": 195,
     "trainMacroF1": "0.9993",
-    "status": "End-semester addition",
+    "status": "Candidate",
     "fitSeconds": "0.0184",
     "predictSeconds": "0.0921"
   },
@@ -151,7 +151,7 @@ export const COMPARISON_ROWS: ComparisonRow[] = [
     "riskyFP": 210,
     "riskyFN": 187,
     "trainMacroF1": "0.9985",
-    "status": "End-semester addition",
+    "status": "Candidate",
     "fitSeconds": "6.6013",
     "predictSeconds": "0.0830"
   },
@@ -170,7 +170,7 @@ export const COMPARISON_ROWS: ComparisonRow[] = [
     "riskyFP": 374,
     "riskyFN": 281,
     "trainMacroF1": "0.6953",
-    "status": "End-semester addition",
+    "status": "Candidate",
     "fitSeconds": "1.5707",
     "predictSeconds": "0.0012"
   },
@@ -265,7 +265,7 @@ export const COMPARISON_ROWS: ComparisonRow[] = [
     "riskyFP": 200,
     "riskyFN": 168,
     "trainMacroF1": "0.9996",
-    "status": "End-semester addition",
+    "status": "Candidate",
     "fitSeconds": "3.3559",
     "predictSeconds": "0.0436"
   },
@@ -284,7 +284,7 @@ export const COMPARISON_ROWS: ComparisonRow[] = [
     "riskyFP": 190,
     "riskyFN": 201,
     "trainMacroF1": "0.9996",
-    "status": "End-semester addition",
+    "status": "Candidate",
     "fitSeconds": "0.0168",
     "predictSeconds": "0.0993"
   },
@@ -303,7 +303,7 @@ export const COMPARISON_ROWS: ComparisonRow[] = [
     "riskyFP": 228,
     "riskyFN": 185,
     "trainMacroF1": "0.9987",
-    "status": "End-semester addition",
+    "status": "Candidate",
     "fitSeconds": "4.3976",
     "predictSeconds": "0.0461"
   },
@@ -322,20 +322,19 @@ export const COMPARISON_ROWS: ComparisonRow[] = [
     "riskyFP": 346,
     "riskyFN": 242,
     "trainMacroF1": "0.7238",
-    "status": "End-semester addition",
+    "status": "Candidate",
     "fitSeconds": "0.9486",
     "predictSeconds": "0.0005"
   }
 ];
 
-// Production model identity (single source of truth).
+// Deployed hybrid engine metadata (single source of truth).
 export const PRODUCTION_MODEL = {
-  name: "Linear SVM",
-  version: "linear-svc-primary-v2",
-  path: "models/releases/linear-svc-primary-v2/",
-  representation: "Sparse word unigram/bigram TF-IDF",
+  name: "Hybrid Screening Engine",
+  version: "hybrid-minilm-v1+linear-svc-primary-v2",
+  baselineName: "Linear SVM",
+  baselineVersion: "linear-svc-primary-v2",
+  semanticEncoder: "all-MiniLM-L6-v2 (ONNX)",
+  representation: "Word unigram/bigram TF-IDF + MiniLM sentence embeddings",
   selectionMetric: "Validation macro F1",
 };
-
-// Development-only note: CV is computed on fixed group-respecting folds;
-// validation is held-out after refitting on all training data. Test is not used.

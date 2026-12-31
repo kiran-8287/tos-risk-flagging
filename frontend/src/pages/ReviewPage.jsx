@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FiArrowDown,
   FiArrowUp,
+  FiCrosshair,
   FiDownload,
+  FiList,
   FiSearch,
   FiTrash2,
   FiX,
@@ -10,7 +12,7 @@ import {
 import Bertie from "../components/Bertie";
 import "./ReviewPage.css";
 
-// Illustrative sample shown on /example
+// Illustrative sample shown on /example — mirrors real hybrid output
 const SAMPLE_DOCUMENT = {
   filename: "example-policy.txt",
   title: "Privacy policy",
@@ -21,6 +23,10 @@ const SAMPLE_DOCUMENT = {
         {
           id: "c1",
           label: "Neutral",
+          category: "Information",
+          explanation:
+            "Describes scope and background without creating a specific right or obligation.",
+          needsReview: false,
           text: "This policy describes how Example Service handles information when you use our website.",
         },
       ],
@@ -31,11 +37,19 @@ const SAMPLE_DOCUMENT = {
         {
           id: "c2",
           label: "Neutral",
+          category: "Model prediction",
+          explanation:
+            "Both classifiers treat routine account sign-up fields as standard operational language.",
+          needsReview: false,
           text: "We collect the account details you provide, including your name and email address.",
         },
         {
           id: "c3",
           label: "Neutral",
+          category: "Model prediction",
+          explanation:
+            "Standard telemetry collection; check the retention section for how long logs are stored.",
+          needsReview: false,
           text: "We collect device and usage information to operate the service and understand how it is used.",
         },
       ],
@@ -45,12 +59,29 @@ const SAMPLE_DOCUMENT = {
       clauses: [
         {
           id: "c4",
-          label: "Risky",
-          text: "We may share your information with advertising partners.",
+          label: "Safe",
+          category: "Data sales",
+          explanation:
+            "The wording explicitly rules out selling data. Read the following qualification.",
+          needsReview: true,
+          text: "We do not sell your personal information.",
         },
         {
           id: "c5",
+          label: "Risky",
+          category: "Data sharing",
+          explanation:
+            "Qualifier introduces third-party ad sharing that narrows the preceding promise.",
+          needsReview: true,
+          text: "However, we may share your browsing activity and identifiers with advertising partners for targeted promotions.",
+        },
+        {
+          id: "c6",
           label: "Neutral",
+          category: "Model prediction",
+          explanation:
+            "Routine infrastructure and vendor disclosure.",
+          needsReview: false,
           text: "We also use service providers to support hosting, analytics, and customer support.",
         },
       ],
@@ -59,13 +90,21 @@ const SAMPLE_DOCUMENT = {
       heading: "4. Your choices",
       clauses: [
         {
-          id: "c6",
+          id: "c7",
           label: "Safe",
+          category: "User control",
+          explanation:
+            "Gives you a clear choice to delete your account and associated data.",
+          needsReview: false,
           text: "You can request deletion of your account and associated personal information.",
         },
         {
           id: "c8",
           label: "Safe",
+          category: "User control",
+          explanation:
+            "Provides a direct opt-out link for marketing communications.",
+          needsReview: false,
           text: "You may opt out of marketing emails through the unsubscribe link in each message.",
         },
       ],
@@ -74,8 +113,12 @@ const SAMPLE_DOCUMENT = {
       heading: "5. Changes to this policy",
       clauses: [
         {
-          id: "c7",
+          id: "c9",
           label: "Risky",
+          category: "Changes",
+          explanation:
+            "Check whether changes can take effect without individual notice or an opt-out window.",
+          needsReview: true,
           text: "We may change these terms at any time without notifying you individually.",
         },
       ],
@@ -84,8 +127,12 @@ const SAMPLE_DOCUMENT = {
       heading: "6. Dispute resolution",
       clauses: [
         {
-          id: "c9",
+          id: "c10",
           label: "Risky",
+          category: "Dispute resolution",
+          explanation:
+            "Check restrictions on court proceedings and collective claims.",
+          needsReview: false,
           text: "Disputes must be resolved through binding arbitration rather than a court trial.",
         },
       ],
@@ -94,8 +141,12 @@ const SAMPLE_DOCUMENT = {
       heading: "7. Contact us",
       clauses: [
         {
-          id: "c10",
+          id: "c11",
           label: "Neutral",
+          category: "Contact details",
+          explanation:
+            "Provides a support contact path for policy questions.",
+          needsReview: false,
           text: "Contact our support team if you have questions about this policy.",
         },
       ],
@@ -104,6 +155,7 @@ const SAMPLE_DOCUMENT = {
 };
 
 const LABELS = ["All", "Risky", "Neutral", "Safe"];
+const MAX_RIBBON_BUCKETS = 28;
 
 const BERTIE_NOTES = {
   Risky: {
@@ -198,15 +250,17 @@ export default function ReviewPage({
   const [filter, setFilter] = useState("All");
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
+  const [indexOpen, setIndexOpen] = useState(false);
   const [showHighlights, setShowHighlights] = useState(true);
   const [fontSize, setFontSize] = useState(18);
   const [exportOpen, setExportOpen] = useState(false);
   const [noteTop, setNoteTop] = useState(0);
+  const [offscreenDir, setOffscreenDir] = useState(null); // 'above' | 'below' | null
 
   const spreadRef = useRef(null);
+  const marginCardRef = useRef(null);
   const exportRef = useRef(null);
   const searchInputRef = useRef(null);
-  const activeSpanRef = useRef(null);
 
   const counts = useMemo(
     () =>
@@ -250,6 +304,70 @@ export default function ReviewPage({
     [clauses, matchingIds],
   );
 
+  const riskIndexGroups = useMemo(() => {
+    const groups = new Map();
+    clauses.forEach((clause, idx) => {
+      if (clause.label !== "Risky" && !clause.needsReview) return;
+      const topic =
+        clause.category && clause.category !== "Model prediction"
+          ? clause.category
+          : clause.section || "Flagged wording";
+      if (!groups.has(topic)) groups.set(topic, []);
+      groups.get(topic).push({ ...clause, lineNum: idx + 1 });
+    });
+    return Array.from(groups.entries());
+  }, [clauses]);
+
+  const riskIndexTotal = useMemo(
+    () => riskIndexGroups.reduce((sum, [, items]) => sum + items.length, 0),
+    [riskIndexGroups],
+  );
+
+  const ribbonBuckets = useMemo(() => {
+    if (!clauses.length) return [];
+    const bucketCount = Math.min(clauses.length, MAX_RIBBON_BUCKETS);
+    const buckets = Array.from({ length: bucketCount }, (_, bIdx) => ({
+      key: bIdx,
+      clauses: [],
+    }));
+    clauses.forEach((clause, idx) => {
+      const targetIdx = Math.min(
+        bucketCount - 1,
+        Math.floor((idx * bucketCount) / clauses.length),
+      );
+      buckets[targetIdx].clauses.push({ ...clause, lineNum: idx + 1 });
+    });
+    return buckets.map((bucket) => {
+      const hasRisky = bucket.clauses.some((c) => c.label === "Risky");
+      const hasReview = bucket.clauses.some((c) => c.needsReview);
+      const hasSafe = bucket.clauses.some((c) => c.label === "Safe");
+      const tone = hasRisky ? "risky" : hasReview ? "review" : hasSafe ? "safe" : "neutral";
+      const targetClause =
+        bucket.clauses.find((c) => c.label === "Risky") ||
+        bucket.clauses.find((c) => c.needsReview) ||
+        bucket.clauses[0];
+      const containsSelected = bucket.clauses.some((c) => c.id === selectedId);
+      const containsMatch = bucket.clauses.some((c) => matchingIds.has(c.id));
+      const firstNum = bucket.clauses[0].lineNum;
+      const lastNum = bucket.clauses[bucket.clauses.length - 1].lineNum;
+      const flaggedCount = bucket.clauses.filter(
+        (c) => c.label === "Risky" || c.needsReview,
+      ).length;
+      const title =
+        firstNum === lastNum
+          ? `Line ${firstNum}: ${targetClause.label}${targetClause.needsReview ? " (Needs review)" : ""}`
+          : `Lines ${firstNum}–${lastNum}: ${flaggedCount ? `${flaggedCount} flagged` : `${bucket.clauses.length} clauses`}`;
+      return {
+        key: bucket.key,
+        tone,
+        targetId: targetClause.id,
+        containsSelected,
+        containsMatch,
+        title,
+      };
+    });
+  }, [clauses, selectedId, matchingIds]);
+
   const selectedClause = useMemo(
     () => clauses.find((item) => item.id === selectedId) ?? null,
     [clauses, selectedId],
@@ -267,32 +385,50 @@ export default function ReviewPage({
 
   const isFiltering = filter !== "All" || query.trim().length > 0;
 
-  // Align Bertie's gliding margin note vertically beside the active clause
-  const alignMarginNote = useCallback(() => {
+  // Keep Bertie physically anchored beside the selected clause (never pointing
+  // at an unrelated paragraph), and separately track if that clause is offscreen.
+  const measureAlignment = useCallback(() => {
     const spreadEl = spreadRef.current;
     const spanEl = selectedId ? document.getElementById(`source-${selectedId}`) : null;
     if (!spreadEl || !spanEl) return;
+
     const spreadRect = spreadEl.getBoundingClientRect();
     const spanRect = spanEl.getBoundingClientRect();
-    const rawTop = spanRect.top - spreadRect.top - 20;
-    const noteHeight = 270;
-    const maxTop = Math.max(0, spreadEl.scrollHeight - noteHeight);
-    setNoteTop(Math.max(0, Math.min(rawTop, maxTop)));
+    const noteHeight = marginCardRef.current?.offsetHeight || 260;
+
+    const rawTop = spanRect.top - spreadRect.top - 18;
+    const maxSpreadTop = Math.max(0, spreadEl.scrollHeight - noteHeight);
+    setNoteTop(Math.max(0, Math.min(rawTop, maxSpreadTop)));
+
+    if (spanRect.bottom < 74) {
+      setOffscreenDir("above");
+    } else if (spanRect.top > window.innerHeight - 24) {
+      setOffscreenDir("below");
+    } else {
+      setOffscreenDir(null);
+    }
   }, [selectedId]);
 
   useEffect(() => {
-    alignMarginNote();
-    const onResize = () => alignMarginNote();
-    window.addEventListener("resize", onResize);
-    const raf = requestAnimationFrame(alignMarginNote);
-    document.fonts?.ready?.then(alignMarginNote).catch(() => {});
-    return () => {
-      window.removeEventListener("resize", onResize);
-      cancelAnimationFrame(raf);
+    let rafId = 0;
+    const schedule = () => {
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(measureAlignment);
     };
-  }, [alignMarginNote, fontSize, filter, showHighlights, query]);
 
-  function selectClause(id, shouldScroll = false) {
+    schedule();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    document.fonts?.ready?.then(schedule).catch(() => {});
+
+    return () => {
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      cancelAnimationFrame(rafId);
+    };
+  }, [measureAlignment, fontSize, filter, showHighlights, query, indexOpen]);
+
+  const selectClause = useCallback((id, shouldScroll = false) => {
     setSelectedId(id);
     if (shouldScroll) {
       requestAnimationFrame(() => {
@@ -304,32 +440,36 @@ export default function ReviewPage({
         });
       });
     }
-  }
+  }, []);
 
-  function stepMatch(direction) {
-    const list = orderedMatches.length ? orderedMatches : clauses;
-    if (!list.length) return;
-    const currentIdx = list.findIndex((item) => item.id === selectedId);
-    const nextIdx =
-      currentIdx < 0 ? 0 : (currentIdx + direction + list.length) % list.length;
-    selectClause(list[nextIdx].id, true);
-  }
+  const stepMatch = useCallback(
+    (direction) => {
+      const list = orderedMatches.length ? orderedMatches : clauses;
+      if (!list.length) return;
+      const currentIdx = list.findIndex((item) => item.id === selectedId);
+      const nextIdx =
+        currentIdx < 0 ? 0 : (currentIdx + direction + list.length) % list.length;
+      selectClause(list[nextIdx].id, true);
+    },
+    [orderedMatches, clauses, selectedId, selectClause],
+  );
 
-  function toggleFilter(next) {
-    setFilter((current) => {
-      const target = current === next && next !== "All" ? "All" : next;
-      // Jump to the first matching clause when activating a filter
-      if (target !== "All") {
-        const first = clauses.find(
-          (c) => c.label === target || (target === "Review" && c.needsReview),
-        );
-        if (first) selectClause(first.id, true);
-      }
-      return target;
-    });
-  }
+  const toggleFilter = useCallback(
+    (next) => {
+      setFilter((current) => {
+        const target = current === next && next !== "All" ? "All" : next;
+        if (target !== "All") {
+          const first = clauses.find(
+            (c) => c.label === target || (target === "Review" && c.needsReview),
+          );
+          if (first) selectClause(first.id, true);
+        }
+        return target;
+      });
+    },
+    [clauses, selectClause],
+  );
 
-  // Close export popover when clicking outside
   useEffect(() => {
     if (!exportOpen) return undefined;
     function onOutside(event) {
@@ -339,14 +479,12 @@ export default function ReviewPage({
     return () => document.removeEventListener("mousedown", onOutside);
   }, [exportOpen]);
 
-  // Focus search input when toggled open
   useEffect(() => {
     if (searchOpen) {
       requestAnimationFrame(() => searchInputRef.current?.focus());
     }
   }, [searchOpen]);
 
-  // Keyboard shortcuts for effortless reading
   useEffect(() => {
     function onKeyDown(event) {
       const tag = event.target?.tagName;
@@ -389,7 +527,7 @@ export default function ReviewPage({
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  });
+  }, [searchOpen, query, stepMatch, toggleFilter]);
 
   function exportJSON() {
     downloadFile(
@@ -435,8 +573,7 @@ export default function ReviewPage({
     setExportOpen(false);
   }
 
-  const filterTabs = illustrative ? LABELS : [...LABELS, "Review"];
-  const totalCount = Math.max(1, clauses.length);
+  const filterTabs = reviewCount > 0 || !illustrative ? [...LABELS, "Review"] : LABELS;
   const activeMood = !orderedMatches.length
     ? "sleepy"
     : selectedClause
@@ -445,7 +582,6 @@ export default function ReviewPage({
 
   return (
     <main className="mg-page">
-      {/* Calm editorial document bar — no boxed KPI row, no sidebar */}
       <div className="mg-header-wrap">
         <div className="mg-header">
           <div className="mg-title-block">
@@ -457,6 +593,18 @@ export default function ReviewPage({
           </div>
 
           <div className="mg-header-actions">
+            {riskIndexTotal > 0 && (
+              <button
+                type="button"
+                className={`mg-ghost-btn ${indexOpen ? "is-on" : ""}`}
+                onClick={() => setIndexOpen((prev) => !prev)}
+                aria-expanded={indexOpen}
+              >
+                <FiList aria-hidden="true" />
+                <span>Risk index ({riskIndexTotal})</span>
+              </button>
+            )}
+
             <button
               type="button"
               className={`mg-ghost-btn ${searchOpen ? "is-on" : ""}`}
@@ -513,7 +661,7 @@ export default function ReviewPage({
           </div>
         </div>
 
-        {/* Inline proportional filter strip — filters highlight right in place! */}
+        {/* Inline Reading & Filter Bar — nothing floats over document text */}
         <div className="mg-filter-bar">
           <div className="mg-filter-tabs" role="tablist" aria-label="Highlight filter">
             {filterTabs.map((label) => {
@@ -542,25 +690,119 @@ export default function ReviewPage({
             })}
           </div>
 
-          {/* Slim horizontal story ribbon showing the entire policy at a glance */}
-          <div className="mg-story-ribbon" aria-label="Clause map across the document">
-            {clauses.map((clause, idx) => (
+          <div className="mg-bar-right">
+            <div className="mg-story-ribbon" aria-label="Clause map across the document">
+              {ribbonBuckets.map((bucket) => (
+                <button
+                  key={`rib-${bucket.key}`}
+                  type="button"
+                  className={`mg-rib mg-rib-${bucket.tone} ${
+                    bucket.containsSelected ? "is-current" : ""
+                  } ${isFiltering && !bucket.containsMatch ? "is-dim" : ""}`}
+                  style={{ flex: 1 }}
+                  title={bucket.title}
+                  aria-label={bucket.title}
+                  onClick={() => selectClause(bucket.targetId, true)}
+                />
+              ))}
+            </div>
+
+            {/* Clean inline controls (Ink, Font Size, Step) — zero overlapping dock! */}
+            <div className="mg-inline-tools">
+              <div className="mg-step-pill">
+                <button
+                  type="button"
+                  onClick={() => stepMatch(-1)}
+                  aria-label="Previous matching clause"
+                >
+                  <FiArrowUp aria-hidden="true" />
+                </button>
+                <span aria-live="polite">
+                  {matchPosition >= 0 ? matchPosition + 1 : "—"} / {orderedMatches.length || clauses.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => stepMatch(1)}
+                  aria-label="Next matching clause"
+                >
+                  <FiArrowDown aria-hidden="true" />
+                </button>
+              </div>
+
               <button
-                key={`rib-${clause.id}`}
                 type="button"
-                className={`mg-rib mg-rib-${clause.label.toLowerCase()} ${
-                  selectedId === clause.id ? "is-current" : ""
-                } ${isFiltering && !matchingIds.has(clause.id) ? "is-dim" : ""}`}
-                style={{ width: `${100 / totalCount}%` }}
-                title={`Line ${idx + 1}: ${clause.label}`}
-                aria-label={`Jump to clause ${idx + 1}, ${clause.label}`}
-                onClick={() => selectClause(clause.id, true)}
-              />
-            ))}
+                className={`mg-ink-toggle ${showHighlights ? "is-on" : ""}`}
+                aria-pressed={showHighlights}
+                onClick={() => setShowHighlights((prev) => !prev)}
+              >
+                {showHighlights ? "Ink on" : "Ink off"}
+              </button>
+
+              <div className="mg-size-pill" role="group" aria-label="Font size">
+                <button
+                  type="button"
+                  onClick={() => setFontSize((size) => Math.max(15, size - 1))}
+                  disabled={fontSize <= 15}
+                  aria-label="Smaller text"
+                >
+                  A−
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFontSize((size) => Math.min(22, size + 1))}
+                  disabled={fontSize >= 22}
+                  aria-label="Larger text"
+                >
+                  A+
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* Expandable inline find strip */}
+        {/* Collapsible Risk Index */}
+        {indexOpen && riskIndexGroups.length > 0 && (
+          <section className="mg-risk-index" aria-label="Risk and review topic index">
+            <div className="mg-risk-index-head">
+              <strong>Jump to flagged topics ({riskIndexTotal})</strong>
+              <button
+                type="button"
+                className="mg-find-close"
+                onClick={() => setIndexOpen(false)}
+                aria-label="Close risk index"
+              >
+                <FiX aria-hidden="true" />
+              </button>
+            </div>
+            <div className="mg-risk-groups">
+              {riskIndexGroups.map(([topic, items]) => (
+                <div className="mg-risk-group" key={topic}>
+                  <span className="mg-risk-topic">{topic}</span>
+                  <div className="mg-risk-links">
+                    {items.map((item) => (
+                      <button
+                        key={`idx-${item.id}`}
+                        type="button"
+                        className={`mg-risk-chip is-${item.label.toLowerCase()} ${
+                          item.needsReview ? "is-review" : ""
+                        } ${selectedId === item.id ? "is-current" : ""}`}
+                        onClick={() => {
+                          setFilter("All");
+                          selectClause(item.id, true);
+                        }}
+                      >
+                        <span>L{String(item.lineNum).padStart(2, "0")}</span>
+                        {item.text.length > 64 ? `${item.text.slice(0, 64)}…` : item.text}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Expandable find strip */}
         {searchOpen && (
           <div className="mg-find-strip">
             <FiSearch aria-hidden="true" />
@@ -589,7 +831,6 @@ export default function ReviewPage({
         )}
       </div>
 
-      {/* Empty filter notice */}
       {isFiltering && orderedMatches.length === 0 && (
         <div className="mg-empty-banner" role="status">
           <Bertie mood="sleepy" size={62} trackCursor={false} interactive={false} />
@@ -610,12 +851,11 @@ export default function ReviewPage({
         </div>
       )}
 
-      {/* THE OPEN ANNOTATED MANUSCRIPT + LIVE GLIDING MARGIN */}
+      {/* OPEN ANNOTATED MANUSCRIPT + TRUTHFUL ANCHORED MARGIN */}
       <div
         className={`mg-spread ${showHighlights ? "has-ink" : "clean-ink"}`}
         ref={spreadRef}
       >
-        {/* Physical crisp paper sheet */}
         <article className="mg-sheet">
           {!illustrative && documentData.extractedText ? (
             <div
@@ -638,14 +878,13 @@ export default function ReviewPage({
                   <mark
                     key={`${segment.start}-${clause.id}`}
                     id={`source-${clause.id}`}
-                    ref={isSelected ? activeSpanRef : null}
                     role="button"
                     tabIndex={0}
                     aria-pressed={isSelected}
-                    aria-label={`Clause ${clause.id}, predicted ${clause.label}: ${clause.text}`}
+                    aria-label={`Clause ${clause.id}, predicted ${clause.label}${clause.needsReview ? ", needs review" : ""}: ${clause.text}`}
                     className={`mg-span mg-tone-${clause.label.toLowerCase()} ${
-                      isSelected ? "is-selected" : ""
-                    } ${isDimmed ? "is-dim" : ""}`}
+                      clause.needsReview ? "is-review" : ""
+                    } ${isSelected ? "is-selected" : ""} ${isDimmed ? "is-dim" : ""}`}
                     onClick={() => selectClause(clause.id)}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" || event.key === " ") {
@@ -655,6 +894,9 @@ export default function ReviewPage({
                     }}
                   >
                     {documentData.extractedText.slice(segment.start, segment.end)}
+                    {clause.needsReview && (
+                      <sup className="mg-review-sup" title="Needs review">?</sup>
+                    )}
                   </mark>
                 );
               })}
@@ -667,25 +909,27 @@ export default function ReviewPage({
                   const num = clauses.findIndex((item) => item.id === clause.id) + 1;
                   const isSelected = selectedId === clause.id;
                   const isDimmed = isFiltering && !matchingIds.has(clause.id);
-                  const noteText =
-                    clause.explanation || BERTIE_NOTES[clause.label].line;
+                  const noteText = clause.explanation
+                    ? `${clause.category && clause.category !== "Model prediction" ? `${clause.category} — ` : ""}${clause.explanation}`
+                    : BERTIE_NOTES[clause.label].line;
 
                   return (
                     <div
                       className={`mg-clause-block mg-block-${clause.label.toLowerCase()} ${
-                        isSelected ? "is-selected" : ""
-                      } ${isDimmed ? "is-dim" : ""}`}
+                        clause.needsReview ? "is-review" : ""
+                      } ${isSelected ? "is-selected" : ""} ${isDimmed ? "is-dim" : ""}`}
                       key={clause.id}
                     >
                       <span className="mg-margin-num" aria-hidden="true">
                         {String(num).padStart(2, "0")}
+                        {clause.needsReview && <i className="mg-q-badge" title="Needs review">?</i>}
                       </span>
                       <button
                         type="button"
                         id={`source-${clause.id}`}
                         className={`mg-span mg-tone-${clause.label.toLowerCase()} ${
-                          isSelected ? "is-selected" : ""
-                        }`}
+                          clause.needsReview ? "is-review" : ""
+                        } ${isSelected ? "is-selected" : ""}`}
                         style={{ fontSize: `${fontSize}px` }}
                         aria-pressed={isSelected}
                         onClick={() => selectClause(clause.id)}
@@ -693,41 +937,38 @@ export default function ReviewPage({
                         {clause.text}
                       </button>
 
-                      {/* Mobile-only inline Tufte note unfolding right underneath */}
+                      {/* Mobile inline Tufte note */}
                       {isSelected && (
                         <div className={`mg-inline-note mg-note-${clause.label.toLowerCase()}`}>
                           <Bertie mood={activeMood} size={46} trackCursor={false} />
                           <div>
                             <div className="mg-note-head">
-                              <strong>
-                                {corrections[clause.id] || clause.label}
-                              </strong>
-                              <span>
-                                {clause.category || BERTIE_NOTES[clause.label].short}
-                              </span>
+                              <strong>{corrections[clause.id] || clause.label}</strong>
+                              <span>{clause.category || BERTIE_NOTES[clause.label].short}</span>
+                              {clause.needsReview && (
+                                <em className="mg-inline-review-tag">Needs review</em>
+                              )}
                             </div>
                             <p>{noteText}</p>
-                            {!illustrative && (
-                              <label className="mg-override">
-                                <span>Your call</span>
-                                <select
-                                  value={corrections[clause.id] || ""}
-                                  onChange={(event) =>
-                                    setCorrections({
-                                      ...corrections,
-                                      [clause.id]: event.target.value,
-                                    })
-                                  }
-                                >
-                                  <option value="">Unreviewed</option>
-                                  {["Risky", "Neutral", "Safe"].map((name) => (
-                                    <option key={name} value={name}>
-                                      {name}
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                            )}
+                            <label className="mg-override">
+                              <span>Your label</span>
+                              <select
+                                value={corrections[clause.id] || ""}
+                                onChange={(event) =>
+                                  setCorrections({
+                                    ...corrections,
+                                    [clause.id]: event.target.value,
+                                  })
+                                }
+                              >
+                                <option value="">Unreviewed</option>
+                                {["Risky", "Neutral", "Safe"].map((name) => (
+                                  <option key={name} value={name}>
+                                    {name}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
                           </div>
                         </div>
                       )}
@@ -738,7 +979,6 @@ export default function ReviewPage({
             ))
           )}
 
-          {/* Subtle manuscript colophon footer */}
           <footer className="mg-colophon">
             <span>
               Educational screening, not legal advice. A missing Risky mark does not prove a
@@ -762,10 +1002,25 @@ export default function ReviewPage({
           </footer>
         </article>
 
-        {/* Living Right Margin — Bertie physically glides next to the active sentence! */}
+        {/* Living Right Margin — Bertie sits strictly beside the selected sentence */}
         <aside className="mg-margin" aria-label="Annotation margin">
+          {selectedClause && offscreenDir && (
+            <button
+              type="button"
+              className="mg-offscreen-beacon"
+              onClick={() => selectClause(selectedClause.id, true)}
+            >
+              <FiCrosshair aria-hidden="true" />
+              <span>
+                Selected: Line {String(selectedIndex + 1).padStart(2, "0")} ({selectedClause.label})
+                {offscreenDir === "above" ? " ↑" : " ↓"}
+              </span>
+            </button>
+          )}
+
           {selectedClause && (
             <div
+              ref={marginCardRef}
               className={`mg-sidenote mg-note-${selectedClause.label.toLowerCase()}`}
               style={{ transform: `translateY(${noteTop}px)` }}
             >
@@ -774,7 +1029,7 @@ export default function ReviewPage({
                 <Bertie mood={activeMood} size={74} trackCursor />
                 <div className="mg-sidenote-title">
                   <span className={`mg-verdict mg-verdict-${selectedClause.label.toLowerCase()}`}>
-                    {selectedClause.label}
+                    {corrections[selectedClause.id] || selectedClause.label}
                   </span>
                   <span className="mg-verdict-meta">
                     Line {String(selectedIndex + 1).padStart(2, "0")}
@@ -785,39 +1040,37 @@ export default function ReviewPage({
 
               <p className="mg-sidenote-body">
                 {selectedClause.explanation
-                  ? `${selectedClause.category ? `${selectedClause.category} — ` : ""}${selectedClause.explanation}`
+                  ? `${selectedClause.category && selectedClause.category !== "Model prediction" ? `${selectedClause.category} — ` : ""}${selectedClause.explanation}`
                   : BERTIE_NOTES[selectedClause.label].line}
               </p>
 
               {selectedClause.needsReview && (
-                <span className="mg-review-pill">Model unsure — double check wording</span>
+                <span className="mg-review-pill">Needs review — read surrounding wording</span>
               )}
 
               {selectedClause.section && (
                 <div className="mg-sidenote-section">{selectedClause.section}</div>
               )}
 
-              {!illustrative && (
-                <label className="mg-override">
-                  <span>Your label</span>
-                  <select
-                    value={corrections[selectedClause.id] || ""}
-                    onChange={(event) =>
-                      setCorrections({
-                        ...corrections,
-                        [selectedClause.id]: event.target.value,
-                      })
-                    }
-                  >
-                    <option value="">Unreviewed</option>
-                    {["Risky", "Neutral", "Safe"].map((name) => (
-                      <option key={name} value={name}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
+              <label className="mg-override">
+                <span>Your label</span>
+                <select
+                  value={corrections[selectedClause.id] || ""}
+                  onChange={(event) =>
+                    setCorrections({
+                      ...corrections,
+                      [selectedClause.id]: event.target.value,
+                    })
+                  }
+                >
+                  <option value="">Unreviewed</option>
+                  {["Risky", "Neutral", "Safe"].map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
               <div className="mg-sidenote-nav">
                 <button
@@ -843,17 +1096,17 @@ export default function ReviewPage({
         </aside>
       </div>
 
-      {/* Mobile-only active clause card for raw uploaded documents */}
+      {/* Mobile active clause card for raw uploaded documents */}
       {!illustrative && documentData.extractedText && selectedClause && (
         <div className={`mg-mobile-raw-note mg-note-${selectedClause.label.toLowerCase()}`}>
           <Bertie mood={activeMood} size={46} trackCursor={false} />
           <div className="mg-mobile-raw-copy">
             <strong>
-              Line {String(selectedIndex + 1).padStart(2, "0")} · {selectedClause.label}
+              Line {String(selectedIndex + 1).padStart(2, "0")} · {corrections[selectedClause.id] || selectedClause.label}
             </strong>
             <p>
               {selectedClause.explanation
-                ? `${selectedClause.category ? `${selectedClause.category} — ` : ""}${selectedClause.explanation}`
+                ? `${selectedClause.category && selectedClause.category !== "Model prediction" ? `${selectedClause.category} — ` : ""}${selectedClause.explanation}`
                 : BERTIE_NOTES[selectedClause.label].line}
             </p>
             <label className="mg-override">
@@ -878,61 +1131,6 @@ export default function ReviewPage({
           </div>
         </div>
       )}
-
-      {/* Sleek floating reading dock — Family / Readwise tactile polish */}
-      <nav className="mg-dock" aria-label="Reading controls">
-        <button
-          type="button"
-          className="mg-dock-btn"
-          onClick={() => stepMatch(-1)}
-          aria-label="Previous matching clause"
-        >
-          <FiArrowUp aria-hidden="true" />
-        </button>
-        <span className="mg-dock-counter" aria-live="polite">
-          {matchPosition >= 0 ? matchPosition + 1 : "—"} / {orderedMatches.length || clauses.length}
-        </span>
-        <button
-          type="button"
-          className="mg-dock-btn"
-          onClick={() => stepMatch(1)}
-          aria-label="Next matching clause"
-        >
-          <FiArrowDown aria-hidden="true" />
-        </button>
-
-        <span className="mg-dock-sep" aria-hidden="true" />
-
-        <button
-          type="button"
-          className={`mg-dock-toggle ${showHighlights ? "is-on" : ""}`}
-          aria-pressed={showHighlights}
-          onClick={() => setShowHighlights((prev) => !prev)}
-        >
-          {showHighlights ? "Ink on" : "Ink off"}
-        </button>
-
-        <span className="mg-dock-sep" aria-hidden="true" />
-
-        <div className="mg-dock-size" role="group" aria-label="Font size">
-          <button
-            type="button"
-            onClick={() => setFontSize((size) => Math.max(15, size - 1))}
-            disabled={fontSize <= 15}
-            aria-label="Smaller text"
-          >
-            A−
-          </button>
-          <button
-            type="button"
-            onClick={() => setFontSize((size) => Math.min(22, size + 1))}
-            disabled={fontSize >= 22}
-            aria-label="Larger text"
-          >
-            A+
-          </button>
-        </div>
-      </nav>
     </main>
   );
 }

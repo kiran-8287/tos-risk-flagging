@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { FiFileText, FiUploadCloud, FiX } from 'react-icons/fi';
+import { FiFileText, FiRefreshCw, FiUploadCloud, FiX } from 'react-icons/fi';
 import { request, normalize } from '../lib/api';
 import Bertie from '../components/Bertie';
 
@@ -14,9 +14,43 @@ export default function Analyze({ onResult }) {
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [progressStage, setProgressStage] = useState('');
   const [dragging, setDragging] = useState(false);
+  const [apiState, setApiState] = useState({ status: 'checking', model: '' });
+
   const fileInput = useRef(null);
+  const timersRef = useRef([]);
   const navigate = useNavigate();
+
+  function clearProgressTimers() {
+    timersRef.current.forEach((id) => window.clearTimeout(id));
+    timersRef.current = [];
+  }
+
+  async function checkHealth(signal) {
+    setApiState((prev) => (prev.status === 'ready' ? prev : { status: 'checking', model: '' }));
+    try {
+      const data = await request('/api/v1/health', { signal });
+      if (data?.status === 'ok') {
+        setApiState({ status: 'ready', model: data.modelVersion || '' });
+      } else {
+        setApiState({ status: 'offline', model: '' });
+      }
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        setApiState({ status: 'offline', model: '' });
+      }
+    }
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    checkHealth(controller.signal);
+    return () => {
+      controller.abort();
+      clearProgressTimers();
+    };
+  }, []);
 
   function choose(nextFile) {
     if (!nextFile) return;
@@ -44,7 +78,22 @@ export default function Analyze({ onResult }) {
       setError(`Enter at least ${MIN_TEXT} characters.`);
       return;
     }
+
     setBusy(true);
+    clearProgressTimers();
+    if (mode === 'file') {
+      setProgressStage('Uploading file…');
+      timersRef.current.push(
+        window.setTimeout(() => setProgressStage('Running OCR and extracting clauses…'), 850),
+        window.setTimeout(() => setProgressStage('Scoring clauses locally…'), 4200),
+      );
+    } else {
+      setProgressStage('Segmenting clauses…');
+      timersRef.current.push(
+        window.setTimeout(() => setProgressStage('Scoring clauses locally…'), 700),
+      );
+    }
+
     try {
       let data;
       if (mode === 'file') {
@@ -58,6 +107,7 @@ export default function Analyze({ onResult }) {
           body: JSON.stringify({ text: text.trim() }),
         });
       }
+      setApiState((prev) => (prev.status === 'ready' ? prev : { status: 'ready', model: '' }));
       onResult(normalize(data));
       navigate('/results');
     } catch (requestError) {
@@ -67,6 +117,8 @@ export default function Analyze({ onResult }) {
           : 'Analysis failed. Your input is still here; please retry.',
       );
     } finally {
+      clearProgressTimers();
+      setProgressStage('');
       setBusy(false);
     }
   }
@@ -80,12 +132,14 @@ export default function Analyze({ onResult }) {
         : 'curious';
 
   const line = busy
-    ? 'Pecking through every sentence now…'
+    ? progressStage || 'Pecking through every sentence now…'
     : error
       ? 'Oof, hit a snag. Check the note.'
-      : file || text.trim().length >= MIN_TEXT
-        ? 'Looks tasty. Hit Analyze document!'
-        : 'Feed me a policy file or paste text.';
+      : apiState.status === 'offline'
+        ? 'Looks like the local server is asleep.'
+        : file || text.trim().length >= MIN_TEXT
+          ? 'Looks tasty. Hit Analyze document!'
+          : 'Feed me a policy file or paste text.';
 
   return (
     <main className="analyze-page">
@@ -120,6 +174,28 @@ export default function Analyze({ onResult }) {
         </div>
 
         <section className="upload-card" aria-label="Add a document">
+          {apiState.status === 'offline' && (
+            <div className="api-status is-offline" role="status">
+              <span>
+                Analysis server offline. Start the backend on port 8000 before uploading.
+              </span>
+              <button
+                type="button"
+                className="api-retry"
+                onClick={() => checkHealth()}
+                aria-label="Retry server connection"
+              >
+                <FiRefreshCw aria-hidden="true" /> Retry
+              </button>
+            </div>
+          )}
+          {apiState.status === 'ready' && (
+            <div className="api-status is-ready" aria-live="polite">
+              <i aria-hidden="true" />
+              <span>Engine ready{apiState.model ? ` (${apiState.model})` : ''}</span>
+            </div>
+          )}
+
           <div className="input-tabs" role="tablist" aria-label="Document input method">
             <button
               type="button"
@@ -262,12 +338,12 @@ export default function Analyze({ onResult }) {
               className="primary analyze-submit"
               disabled={busy || (mode === 'file' && !file) || (mode === 'text' && text.trim().length < MIN_TEXT)}
             >
-              {busy ? 'Analyzing…' : 'Analyze document'}
+              {busy ? progressStage || 'Analyzing…' : 'Analyze document'}
             </button>
 
             {busy && (
               <p className="loading-note" aria-live="polite">
-                Hold tight—your text stays here while analysis runs.
+                Your input stays right here while analysis runs.
               </p>
             )}
           </form>

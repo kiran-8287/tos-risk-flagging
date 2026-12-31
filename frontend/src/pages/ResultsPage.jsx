@@ -6,6 +6,7 @@ export default function Results({ result, onClear }) {
   const navigate = useNavigate();
   return result ? (
     <ReviewPage
+      key={result.id || result.filename || 'result'}
       documentData={result}
       illustrative={false}
       onNewAnalysis={() => navigate('/analyze')}
