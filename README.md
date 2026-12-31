@@ -10,7 +10,7 @@ and a missing Risky prediction does not establish that a document is safe.
 
 ## Review a policy
 
-1. Open **Analyze** and upload an English-language PDF, DOCX, or TXT file, or paste the text directly. Use a text-based PDF with selectable text.
+1. Open **Analyze** and upload an English-language PDF, DOCX, or TXT file, or paste the text directly. Selectable text works best. For pages with image objects and no selectable text, local OCR attempts up to ten pages per file. Check the extracted text for errors.
 2. Run the analysis and open **Results**. The summary counts extracted clauses by predicted label.
 3. Select a clause or filter the review list, then read the corresponding wording in the extracted document. Keep surrounding terms and definitions in view when interpreting a prediction.
 4. Export the review as CSV or JSON if you need to revisit it. The web interface keeps the current result in the browser tab.
@@ -22,12 +22,14 @@ and a missing Risky prediction does not establish that a document is safe.
 ## How it works
 
 1. **Extract and segment.** FastAPI accepts a file or pasted text. The parser extracts text and the segmenter divides it into clauses with offsets, so the reviewer can see where each prediction came from.
-2. **Vectorize and classify.** The frozen package `linear-svc-primary-v2` represents clauses using word unigram and bigram TF-IDF. A class-weighted linear support vector machine predicts **Safe**, **Neutral**, or **Risky**. The backend verifies artifact checksums and class order when it loads the package.
+2. **Vectorize and classify.** The local hybrid engine combines the original word model with MiniLM sentence embeddings and a second linear classifier. Targeted rules flag specific wording. The Review filter includes model disagreement, small score gaps and possible exceptions. Reviewer labels stay separate from predictions and must be exported before leaving the page. [Hybrid model details](models/releases/semantic-v1/README.md)
+
+   **Baseline.** The frozen package `linear-svc-primary-v2` represents clauses using word unigram and bigram TF-IDF. A class-weighted linear support vector machine predicts **Safe**, **Neutral**, or **Risky**. The backend verifies artifact checksums and class order when it loads the package.
 3. **Return a review.** The backend sends predictions, the extracted text, source offsets, and model metadata. The React review screen uses those offsets to connect each label to its wording.
 
 ## What the evaluation shows
 
-The project compared eight classifiers on development splits. The final report evaluates the frozen LinearSVC separately on two locked tests. The primary test holds out service groups. The secondary test also accounts for duplicate-text links between services.
+The following historical metrics apply only to the frozen baseline. The project compared eight classifiers on development splits. The final report evaluates the frozen LinearSVC separately on two locked tests. The primary test holds out service groups. The secondary test also accounts for duplicate-text links between services.
 
 | Locked-test protocol | Accuracy | Macro F1 | Risky precision | Risky recall |
 | --- | ---: | ---: | ---: | ---: |

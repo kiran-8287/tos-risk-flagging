@@ -19,7 +19,7 @@ class ClauseSegmenter:
     _bullet = re.compile(r"^\s*[-*•▪]\s+")
     _sentence_end = re.compile(r"(?<=[.!?])(?:[\"'’”\)\]]*)\s+(?=[\"'“‘(\[]*[A-Z0-9])")
 
-    def segment(self, text: str, min_clause_length: int = 20) -> List[Clause]:
+    def segment(self, text: str, min_clause_length: int = 8) -> List[Clause]:
         if not text or not text.strip():
             return []
 
@@ -98,6 +98,8 @@ class ClauseSegmenter:
     def _is_heading(self, line: str) -> bool:
         if line.startswith("#"):
             return True
+        if re.search(r"\b(we|you|our|your|may|shall|must|will|no refunds|non.refundable)\b", line, re.I):
+            return False
         numbered_heading = self._numbered.match(line)
         if numbered_heading:
             title = line[numbered_heading.end():]
@@ -108,7 +110,9 @@ class ClauseSegmenter:
         return (
             line.isupper()
             and len(line) < 120
-            and len(line.split()) <= 12
+            and len(line.split()) <= 5
+            and not re.search(r"[,()]", line)
+            and not re.search(r"\b(?:THE|AND|OR|OF|IN|TO|ANY|BY|FOR|THAT)$", line)
             and not re.search(r"[.!?;:]", line)
         )
 

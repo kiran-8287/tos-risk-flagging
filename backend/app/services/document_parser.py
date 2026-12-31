@@ -1,3 +1,4 @@
+import re
 from abc import ABC, abstractmethod
 from pathlib import Path
 
@@ -9,7 +10,7 @@ class DocumentParsingError(ValueError):
 
 
 class UnsupportedScannedPDFError(DocumentParsingError):
-    """The PDF has no extractable text; OCR is not supported."""
+    """The PDF has no extractable text; no OCR output is available."""
 
 
 class DocumentLimitError(DocumentParsingError):
@@ -20,6 +21,24 @@ class DocumentParser(ABC):
     @abstractmethod
     def parse(self, file_path: str) -> str:
         """Return extracted text, or raise a useful DocumentParsingError."""
+
+
+def _page_separator(previous, following):
+    if previous.rstrip().endswith("-") or (
+        not previous.rstrip().endswith((".", "!", "?")) and following.lstrip()[:1].islower()
+    ):
+        return "\n"
+    return "\n\n"
+
+
+def _repeated_margin_lines(pages):
+    from collections import Counter
+    counts = Counter()
+    for _, text, *_ in pages:
+        lines = [line.strip().casefold() for line in text.splitlines() if line.strip()]
+        if len(lines) >= 3:
+            counts.update({lines[0], lines[-1]})
+    return {line for line, count in counts.items() if count >= max(3, len(pages) * 0.7)}
 
 
 class PdfParser(DocumentParser):
@@ -46,17 +65,30 @@ class PdfParser(DocumentParser):
             if len(reader.pages) > self.max_pages:
                 raise DocumentLimitError(f"PDF exceeds the {self.max_pages}-page limit.")
             text_parts = []
+            scanned = 0
             char_count = 0
             page_ranges: list[tuple[int, int, int]] = []
             for page_number, page in enumerate(reader.pages, start=1):
                 page_text = page.extract_text() or ""
+                if not page_text.strip() and page.get("/Resources") and page["/Resources"].get("/XObject"):
+                    from app.services.ocr import recognize
+                    scanned += 1
+                    if scanned > 10:
+                        raise DocumentLimitError("Split scanned PDFs into at most ten image pages per upload.")
+                    page_text = recognize(file_path, page_number - 1)
+                    if not page_text.strip():
+                        raise DocumentParsingError(f"OCR found no readable text on page {page_number}.")
+                # Ignore an isolated page counter before joining wrapped paragraphs.
+                page_text = re.sub(rf"\n[ \t]*{page_number}\s*$", "", page_text)
+                if page_text and text_parts:
+                    separator = _page_separator(text_parts[-1], page_text)
+                    char_count += len(separator)
+                    text_parts.append(separator)
                 char_count += len(page_text)
                 if char_count > self.max_chars:
                     raise DocumentLimitError("Extracted text exceeds the 2,000,000-character limit.")
                 if page_text:
                     page_start = char_count - len(page_text)
-                    if text_parts:
-                        page_start += 2  # account for the separator between extracted pages
                     page_ranges.append((page_number, page_start, page_start + len(page_text)))
                     text_parts.append(page_text)
         except DocumentParsingError:
@@ -64,10 +96,10 @@ class PdfParser(DocumentParser):
         except Exception as exc:
             raise DocumentParsingError("This PDF is corrupt or could not be read.") from exc
 
-        text = "\n\n".join(text_parts)
+        text = "".join(text_parts)
         if not text.strip():
             raise UnsupportedScannedPDFError(
-                "No selectable text was found. Scanned or image-only PDFs are unsupported; OCR is not enabled."
+                "No selectable text was found. OCR is not enabled for pages without image objects."
             )
         return text, page_ranges
 

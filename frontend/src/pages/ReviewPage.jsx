@@ -1,26 +1,16 @@
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  FiAlertTriangle,
-  FiAlignLeft,
-  FiArrowUpRight,
-  FiCheckCircle,
-  FiChevronDown,
-  FiChevronUp,
+  FiArrowDown,
+  FiArrowUp,
   FiDownload,
-  FiEdit3,
-  FiFileText,
-  FiInfo,
-  FiLayers,
-  FiMaximize2,
-  FiMinusCircle,
   FiSearch,
-  FiType,
   FiTrash2,
   FiX,
 } from "react-icons/fi";
+import Bertie from "../components/Bertie";
 import "./ReviewPage.css";
 
-// Replace this illustrative sample with the analysis response from your API.
+// Illustrative sample shown on /example
 const SAMPLE_DOCUMENT = {
   filename: "example-policy.txt",
   title: "Privacy policy",
@@ -115,6 +105,21 @@ const SAMPLE_DOCUMENT = {
 
 const LABELS = ["All", "Risky", "Neutral", "Safe"];
 
+const BERTIE_NOTES = {
+  Risky: {
+    short: "Flagged wording",
+    line: "Read this line twice — there may be a catch hiding in plain sight.",
+  },
+  Neutral: {
+    short: "Routine clause",
+    line: "Standard operational wording. Worth skimming if later terms reference it.",
+  },
+  Safe: {
+    short: "User control",
+    line: "Gives you a clear exit or choice. Refreshingly straightforward.",
+  },
+};
+
 function flattenClauses(sections) {
   return sections.flatMap((section) =>
     section.clauses.map((clause) => ({
@@ -127,18 +132,29 @@ function flattenClauses(sections) {
 function segmentSource(text, clauses) {
   if (!text) return [];
   const ordered = [...clauses]
-    .filter((clause) => Number.isInteger(clause.startOffset) && Number.isInteger(clause.endOffset) &&
-      clause.startOffset >= 0 && clause.endOffset > clause.startOffset && clause.endOffset <= text.length)
+    .filter(
+      (clause) =>
+        Number.isInteger(clause.startOffset) &&
+        Number.isInteger(clause.endOffset) &&
+        clause.startOffset >= 0 &&
+        clause.endOffset > clause.startOffset &&
+        clause.endOffset <= text.length,
+    )
     .sort((left, right) => left.startOffset - right.startOffset || left.endOffset - right.endOffset);
+
   const segments = [];
   let cursor = 0;
   for (const clause of ordered) {
     if (clause.startOffset < cursor) continue;
-    if (clause.startOffset > cursor) segments.push({ start: cursor, end: clause.startOffset, clause: null });
+    if (clause.startOffset > cursor) {
+      segments.push({ start: cursor, end: clause.startOffset, clause: null });
+    }
     segments.push({ start: clause.startOffset, end: clause.endOffset, clause });
     cursor = clause.endOffset;
   }
-  if (cursor < text.length) segments.push({ start: cursor, end: text.length, clause: null });
+  if (cursor < text.length) {
+    segments.push({ start: cursor, end: text.length, clause: null });
+  }
   return segments;
 }
 
@@ -159,23 +175,38 @@ export default function ReviewPage({
   onClear,
 }) {
   const clauses = useMemo(
-    () => documentData.clauses?.length ? documentData.clauses : flattenClauses(documentData.sections ?? []),
+    () =>
+      documentData.clauses?.length
+        ? documentData.clauses
+        : flattenClauses(documentData.sections ?? []),
     [documentData.clauses, documentData.sections],
   );
+
   const sourceSegments = useMemo(
-    () => !illustrative && documentData.extractedText ? segmentSource(documentData.extractedText, clauses) : [],
+    () =>
+      !illustrative && documentData.extractedText
+        ? segmentSource(documentData.extractedText, clauses)
+        : [],
     [clauses, documentData.extractedText, illustrative],
   );
-  const [selectedId, setSelectedId] = useState(clauses[0]?.id ?? null);
+
+  const [selectedId, setSelectedId] = useState(() => {
+    const firstRisky = clauses.find((item) => item.label === "Risky");
+    return firstRisky?.id ?? clauses[0]?.id ?? null;
+  });
+  const [corrections, setCorrections] = useState({});
   const [filter, setFilter] = useState("All");
   const [query, setQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
   const [showHighlights, setShowHighlights] = useState(true);
-  const [fontSize, setFontSize] = useState(16);
-  const [focusedReader, setFocusedReader] = useState(false);
-  const [mobilePane, setMobilePane] = useState("document");
+  const [fontSize, setFontSize] = useState(18);
   const [exportOpen, setExportOpen] = useState(false);
-  const documentRef = useRef(null);
-  const clauseRefs = useRef({});
+  const [noteTop, setNoteTop] = useState(0);
+
+  const spreadRef = useRef(null);
+  const exportRef = useRef(null);
+  const searchInputRef = useRef(null);
+  const activeSpanRef = useRef(null);
 
   const counts = useMemo(
     () =>
@@ -189,21 +220,81 @@ export default function ReviewPage({
     [clauses],
   );
 
-  const visibleClauses = useMemo(() => {
+  const reviewCount = useMemo(
+    () => clauses.filter((clause) => clause.needsReview).length,
+    [clauses],
+  );
+
+  const matchingIds = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
-    return clauses.filter((clause) => {
-      const matchesLabel = filter === "All" || clause.label === filter;
-      const matchesText =
-        !normalizedQuery ||
-        `${clause.text} ${clause.section}`.toLowerCase().includes(normalizedQuery);
-      return matchesLabel && matchesText;
-    });
+    return new Set(
+      clauses
+        .filter((clause) => {
+          const matchesLabel =
+            filter === "All" ||
+            clause.label === filter ||
+            (filter === "Review" && clause.needsReview);
+          const matchesText =
+            !normalizedQuery ||
+            `${clause.text} ${clause.section ?? ""} ${clause.category ?? ""}`
+              .toLowerCase()
+              .includes(normalizedQuery);
+          return matchesLabel && matchesText;
+        })
+        .map((clause) => clause.id),
+    );
   }, [clauses, filter, query]);
 
-  function selectClause(id, source = "list") {
+  const orderedMatches = useMemo(
+    () => clauses.filter((clause) => matchingIds.has(clause.id)),
+    [clauses, matchingIds],
+  );
+
+  const selectedClause = useMemo(
+    () => clauses.find((item) => item.id === selectedId) ?? null,
+    [clauses, selectedId],
+  );
+
+  const selectedIndex = useMemo(
+    () => clauses.findIndex((item) => item.id === selectedId),
+    [clauses, selectedId],
+  );
+
+  const matchPosition = useMemo(
+    () => orderedMatches.findIndex((item) => item.id === selectedId),
+    [orderedMatches, selectedId],
+  );
+
+  const isFiltering = filter !== "All" || query.trim().length > 0;
+
+  // Align Bertie's gliding margin note vertically beside the active clause
+  const alignMarginNote = useCallback(() => {
+    const spreadEl = spreadRef.current;
+    const spanEl = selectedId ? document.getElementById(`source-${selectedId}`) : null;
+    if (!spreadEl || !spanEl) return;
+    const spreadRect = spreadEl.getBoundingClientRect();
+    const spanRect = spanEl.getBoundingClientRect();
+    const rawTop = spanRect.top - spreadRect.top - 20;
+    const noteHeight = 270;
+    const maxTop = Math.max(0, spreadEl.scrollHeight - noteHeight);
+    setNoteTop(Math.max(0, Math.min(rawTop, maxTop)));
+  }, [selectedId]);
+
+  useEffect(() => {
+    alignMarginNote();
+    const onResize = () => alignMarginNote();
+    window.addEventListener("resize", onResize);
+    const raf = requestAnimationFrame(alignMarginNote);
+    document.fonts?.ready?.then(alignMarginNote).catch(() => {});
+    return () => {
+      window.removeEventListener("resize", onResize);
+      cancelAnimationFrame(raf);
+    };
+  }, [alignMarginNote, fontSize, filter, showHighlights, query]);
+
+  function selectClause(id, shouldScroll = false) {
     setSelectedId(id);
-    if (source === "list") {
-      setMobilePane("document");
+    if (shouldScroll) {
       requestAnimationFrame(() => {
         document.getElementById(`source-${id}`)?.scrollIntoView({
           behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -212,25 +303,93 @@ export default function ReviewPage({
           block: "center",
         });
       });
-    } else {
-      setFilter("All");
-      setQuery("");
-      setMobilePane("clauses");
-      requestAnimationFrame(() =>
-        clauseRefs.current[id]?.scrollIntoView({ block: "nearest" }),
-      );
     }
   }
 
-  function moveSelection(direction) {
-    if (!visibleClauses.length) return;
-    const currentIndex = visibleClauses.findIndex((item) => item.id === selectedId);
-    const nextIndex =
-      currentIndex < 0
-        ? 0
-        : (currentIndex + direction + visibleClauses.length) % visibleClauses.length;
-    selectClause(visibleClauses[nextIndex].id, "list");
+  function stepMatch(direction) {
+    const list = orderedMatches.length ? orderedMatches : clauses;
+    if (!list.length) return;
+    const currentIdx = list.findIndex((item) => item.id === selectedId);
+    const nextIdx =
+      currentIdx < 0 ? 0 : (currentIdx + direction + list.length) % list.length;
+    selectClause(list[nextIdx].id, true);
   }
+
+  function toggleFilter(next) {
+    setFilter((current) => {
+      const target = current === next && next !== "All" ? "All" : next;
+      // Jump to the first matching clause when activating a filter
+      if (target !== "All") {
+        const first = clauses.find(
+          (c) => c.label === target || (target === "Review" && c.needsReview),
+        );
+        if (first) selectClause(first.id, true);
+      }
+      return target;
+    });
+  }
+
+  // Close export popover when clicking outside
+  useEffect(() => {
+    if (!exportOpen) return undefined;
+    function onOutside(event) {
+      if (!exportRef.current?.contains(event.target)) setExportOpen(false);
+    }
+    document.addEventListener("mousedown", onOutside);
+    return () => document.removeEventListener("mousedown", onOutside);
+  }, [exportOpen]);
+
+  // Focus search input when toggled open
+  useEffect(() => {
+    if (searchOpen) {
+      requestAnimationFrame(() => searchInputRef.current?.focus());
+    }
+  }, [searchOpen]);
+
+  // Keyboard shortcuts for effortless reading
+  useEffect(() => {
+    function onKeyDown(event) {
+      const tag = event.target?.tagName;
+      if (event.key === "Escape") {
+        setExportOpen(false);
+        if (searchOpen && !query) setSearchOpen(false);
+        if (tag === "INPUT") event.target.blur();
+        return;
+      }
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key === "j" || event.key === "ArrowDown") {
+        event.preventDefault();
+        stepMatch(1);
+      } else if (key === "k" || event.key === "ArrowUp") {
+        event.preventDefault();
+        stepMatch(-1);
+      } else if (key === "h") {
+        setShowHighlights((prev) => !prev);
+      } else if (key === "r") {
+        toggleFilter("Risky");
+      } else if (key === "s") {
+        toggleFilter("Safe");
+      } else if (key === "a") {
+        setFilter("All");
+        setQuery("");
+      } else if (key === "/") {
+        event.preventDefault();
+        setSearchOpen(true);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
   function exportJSON() {
     downloadFile(
@@ -238,9 +397,10 @@ export default function ReviewPage({
       JSON.stringify(
         {
           filename: documentData.filename,
+          modelVersion: documentData.modelVersion,
           illustrative,
           notice: illustrative ? "Illustrative sample data; not model predictions." : undefined,
-          clauses,
+          clauses: clauses.map((c) => ({ ...c, reviewerLabel: corrections[c.id] || undefined })),
         },
         null,
         2,
@@ -253,8 +413,17 @@ export default function ReviewPage({
   function exportCSV() {
     const quote = (value) => `"${String(value).replaceAll('"', '""')}"`;
     const rows = [
-      ["id", "label", "section", "text"],
-      ...clauses.map(({ id, label, section, text }) => [id, label, section, text]),
+      ["id", "label", "section", "text", "category", "explanation", "needsReview", "reviewerLabel"],
+      ...clauses.map(({ id, label, section, text, category, explanation, needsReview }) => [
+        id,
+        label,
+        section,
+        text,
+        category ?? "",
+        explanation ?? "",
+        needsReview ?? "",
+        corrections[id] || "",
+      ]),
     ];
     const csv = [
       illustrative ? '"Illustrative sample data; not model predictions."' : "",
@@ -266,198 +435,504 @@ export default function ReviewPage({
     setExportOpen(false);
   }
 
-  function cycleTextSize() {
-    setFontSize((current) => (current >= 20 ? 16 : current + 2));
-  }
+  const filterTabs = illustrative ? LABELS : [...LABELS, "Review"];
+  const totalCount = Math.max(1, clauses.length);
+  const activeMood = !orderedMatches.length
+    ? "sleepy"
+    : selectedClause
+      ? selectedClause.label.toLowerCase()
+      : "curious";
 
   return (
-    <main className="tg-review-page">
-      <header className="tg-review-header">
-        <a className="tg-brand" href="/" aria-label="TermsGuard home">
-          <span className="tg-brand-icon"><FiFileText aria-hidden="true" /></span>
-          <span>TermsGuard</span>
-        </a>
-        <div className="tg-header-tag"><span />{illustrative ? "Sample workspace" : "Document review"}</div>
-      </header>
-
-      <div className="tg-page-shell">
-        <div className="tg-page-heading">
-          <div>
-            <div className="tg-eyebrow">Workspace <span>/</span> Document review</div>
-            <h1>{documentData.title ?? "Document review"}</h1>
-            <div className="tg-file-meta">
-              <FiFileText aria-hidden="true" />
-              <span>{documentData.filename ?? "Untitled document"}</span>
-              {illustrative && <span className="tg-sample-tag">Illustrative sample</span>}
+    <main className="mg-page">
+      {/* Calm editorial document bar — no boxed KPI row, no sidebar */}
+      <div className="mg-header-wrap">
+        <div className="mg-header">
+          <div className="mg-title-block">
+            <div className="mg-fileline">
+              <span>{documentData.filename ?? "Untitled policy"}</span>
+              {illustrative && <span className="mg-sample-badge">Illustrative sample</span>}
             </div>
+            <h1>{documentData.title ?? "Document review"}</h1>
           </div>
-          <div className="tg-heading-actions">
-            <div className="tg-export-wrap">
+
+          <div className="mg-header-actions">
+            <button
+              type="button"
+              className={`mg-ghost-btn ${searchOpen ? "is-on" : ""}`}
+              onClick={() => setSearchOpen((prev) => !prev)}
+              aria-expanded={searchOpen}
+              aria-label="Search wording"
+            >
+              <FiSearch aria-hidden="true" />
+              <span>Find</span>
+            </button>
+
+            <div className="mg-export-wrap" ref={exportRef}>
               <button
-                className="tg-button tg-button-secondary"
                 type="button"
-                onClick={() => setExportOpen((value) => !value)}
+                className="mg-ghost-btn"
+                onClick={() => setExportOpen((prev) => !prev)}
                 aria-expanded={exportOpen}
               >
-                <FiDownload aria-hidden="true" /> Export
+                <FiDownload aria-hidden="true" />
+                <span>Export</span>
               </button>
               {exportOpen && (
-                <div className="tg-export-menu" role="menu">
+                <div className="mg-menu" role="menu">
                   <button role="menuitem" onClick={exportCSV}>Download CSV</button>
                   <button role="menuitem" onClick={exportJSON}>Download JSON</button>
-                  <button role="menuitem" onClick={() => { window.print(); setExportOpen(false); }}>Print / Save PDF</button>
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      window.print();
+                      setExportOpen(false);
+                    }}
+                  >
+                    Print / Save PDF
+                  </button>
                 </div>
               )}
             </div>
-            <button className="tg-button tg-button-primary" type="button" onClick={onNewAnalysis}>
-              <span aria-hidden="true">＋</span> New analysis
+
+            {onClear && (
+              <button
+                type="button"
+                className="mg-ghost-btn mg-icon-only"
+                onClick={onClear}
+                aria-label="Clear results"
+                title="Clear results"
+              >
+                <FiTrash2 aria-hidden="true" />
+              </button>
+            )}
+
+            <button type="button" className="mg-primary-btn" onClick={onNewAnalysis}>
+              Analyze another
             </button>
-            {onClear && <button className="tg-button tg-button-secondary" type="button" onClick={onClear}><FiTrash2 aria-hidden="true"/> Clear results</button>}
           </div>
         </div>
 
-        <section className="tg-summary" aria-label="Clause label counts">
-          <SummaryItem icon={<FiLayers />} value={clauses.length} label="Clauses" detail="In this document" tone="total" />
-          <SummaryItem icon={<FiAlertTriangle />} value={counts.Risky} label="Risky" detail="Predicted label" tone="risky" />
-          <SummaryItem icon={<FiMinusCircle />} value={counts.Neutral} label="Neutral" detail="Predicted label" tone="neutral" />
-          <SummaryItem icon={<FiCheckCircle />} value={counts.Safe} label="Safe" detail="Predicted label" tone="safe" />
-        </section>
+        {/* Inline proportional filter strip — filters highlight right in place! */}
+        <div className="mg-filter-bar">
+          <div className="mg-filter-tabs" role="tablist" aria-label="Highlight filter">
+            {filterTabs.map((label) => {
+              const count =
+                label === "All"
+                  ? clauses.length
+                  : label === "Review"
+                    ? reviewCount
+                    : counts[label];
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  role="tab"
+                  aria-selected={filter === label}
+                  className={`mg-ftab mg-ftab-${label.toLowerCase()} ${
+                    filter === label ? "is-active" : ""
+                  }`}
+                  onClick={() => toggleFilter(label)}
+                >
+                  {label !== "All" && <i aria-hidden="true" />}
+                  {label}
+                  <span>{count}</span>
+                </button>
+              );
+            })}
+          </div>
 
-        <div className="tg-mobile-tabs" role="tablist" aria-label="Review panels">
-          <button className={mobilePane === "document" ? "active" : ""} onClick={() => setMobilePane("document")} role="tab" aria-selected={mobilePane === "document"}>Document</button>
-          <button className={mobilePane === "clauses" ? "active" : ""} onClick={() => setMobilePane("clauses")} role="tab" aria-selected={mobilePane === "clauses"}>Clauses</button>
+          {/* Slim horizontal story ribbon showing the entire policy at a glance */}
+          <div className="mg-story-ribbon" aria-label="Clause map across the document">
+            {clauses.map((clause, idx) => (
+              <button
+                key={`rib-${clause.id}`}
+                type="button"
+                className={`mg-rib mg-rib-${clause.label.toLowerCase()} ${
+                  selectedId === clause.id ? "is-current" : ""
+                } ${isFiltering && !matchingIds.has(clause.id) ? "is-dim" : ""}`}
+                style={{ width: `${100 / totalCount}%` }}
+                title={`Line ${idx + 1}: ${clause.label}`}
+                aria-label={`Jump to clause ${idx + 1}, ${clause.label}`}
+                onClick={() => selectClause(clause.id, true)}
+              />
+            ))}
+          </div>
         </div>
 
-        <section className={`tg-workspace ${focusedReader ? "tg-reader-focused" : ""} ${mobilePane === "clauses" ? "tg-show-clauses" : ""}`}>
-          <section className="tg-reader" aria-label="Extracted document">
-            <div className="tg-toolbar">
-              <strong><FiAlignLeft aria-hidden="true" /> Extracted document</strong>
-              <div className="tg-toolbar-actions">
-                <button className="tg-toolbar-button" type="button" aria-pressed={showHighlights} onClick={() => setShowHighlights((value) => !value)}>
-                  <FiEdit3 aria-hidden="true" /> {showHighlights ? "Highlights on" : "Highlights off"}
-                </button>
-                <button className="tg-toolbar-button" type="button" onClick={cycleTextSize} aria-label={`Change document text size; currently ${fontSize} pixels`}>
-                  <FiType aria-hidden="true" /> {fontSize} px
-                </button>
-                <button className="tg-icon-button tg-focus-button" type="button" onClick={() => setFocusedReader((value) => !value)} aria-pressed={focusedReader} aria-label={focusedReader ? "Show clause list" : "Expand document reading area"}>
-                  <FiMaximize2 aria-hidden="true" />
-                </button>
-              </div>
+        {/* Expandable inline find strip */}
+        {searchOpen && (
+          <div className="mg-find-strip">
+            <FiSearch aria-hidden="true" />
+            <input
+              ref={searchInputRef}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Find a word or phrase inside this policy…"
+              aria-label="Search policy text"
+            />
+            <span className="mg-find-count" aria-live="polite">
+              {orderedMatches.length} {orderedMatches.length === 1 ? "match" : "matches"}
+            </span>
+            <button
+              type="button"
+              className="mg-find-close"
+              aria-label="Close search"
+              onClick={() => {
+                setQuery("");
+                setSearchOpen(false);
+              }}
+            >
+              <FiX aria-hidden="true" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Empty filter notice */}
+      {isFiltering && orderedMatches.length === 0 && (
+        <div className="mg-empty-banner" role="status">
+          <Bertie mood="sleepy" size={62} trackCursor={false} interactive={false} />
+          <div>
+            <strong>Nothing matched that search.</strong>
+            <p>Clear your filter or try a shorter phrase to light the text back up.</p>
+          </div>
+          <button
+            type="button"
+            className="mg-ghost-btn"
+            onClick={() => {
+              setQuery("");
+              setFilter("All");
+            }}
+          >
+            Show all clauses
+          </button>
+        </div>
+      )}
+
+      {/* THE OPEN ANNOTATED MANUSCRIPT + LIVE GLIDING MARGIN */}
+      <div
+        className={`mg-spread ${showHighlights ? "has-ink" : "clean-ink"}`}
+        ref={spreadRef}
+      >
+        {/* Physical crisp paper sheet */}
+        <article className="mg-sheet">
+          {!illustrative && documentData.extractedText ? (
+            <div
+              className="mg-raw-prose"
+              style={{ fontSize: `${fontSize}px` }}
+              aria-label={`Extracted text from ${documentData.filename ?? "document"}`}
+            >
+              {sourceSegments.map((segment, index) => {
+                if (!segment.clause) {
+                  return (
+                    <span key={`plain-${segment.start}-${index}`}>
+                      {documentData.extractedText.slice(segment.start, segment.end)}
+                    </span>
+                  );
+                }
+                const clause = segment.clause;
+                const isSelected = selectedId === clause.id;
+                const isDimmed = isFiltering && !matchingIds.has(clause.id);
+                return (
+                  <mark
+                    key={`${segment.start}-${clause.id}`}
+                    id={`source-${clause.id}`}
+                    ref={isSelected ? activeSpanRef : null}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={isSelected}
+                    aria-label={`Clause ${clause.id}, predicted ${clause.label}: ${clause.text}`}
+                    className={`mg-span mg-tone-${clause.label.toLowerCase()} ${
+                      isSelected ? "is-selected" : ""
+                    } ${isDimmed ? "is-dim" : ""}`}
+                    onClick={() => selectClause(clause.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        selectClause(clause.id);
+                      }
+                    }}
+                  >
+                    {documentData.extractedText.slice(segment.start, segment.end)}
+                  </mark>
+                );
+              })}
             </div>
-            <article className={`tg-document ${showHighlights ? "" : "tg-highlights-hidden"}`} ref={documentRef}>
-              <div className="tg-document-title">
-                <div className="tg-document-kicker"><span>{illustrative ? "EXAMPLE SERVICE" : "EXTRACTED DOCUMENT"}</span><span>{illustrative ? "POLICY / 01" : (documentData.filename ?? "SOURCE TEXT")}</span></div>
-                <h2>{documentData.title ?? "Document"}</h2>
-                <p>{illustrative ? "Read each highlighted passage in its full context." : "Extracted text. Original wording is preserved."}</p>
-              </div>
-              {!illustrative && documentData.extractedText ? (
-                <div className="tg-original-text" style={{ fontSize: `${fontSize}px` }} aria-label={`Extracted text from ${documentData.filename ?? "document"}`}>
-                  {sourceSegments.map((segment, index) => segment.clause ? (
-                    <mark
-                      className={`tg-passage tg-label-${segment.clause.label.toLowerCase()} ${selectedId === segment.clause.id ? "selected" : ""}`}
-                      key={`${segment.start}-${segment.clause.id}`}
-                      id={`source-${segment.clause.id}`}
-                      role="button"
-                      tabIndex={0}
-                      aria-pressed={selectedId === segment.clause.id}
-                      aria-label={`Clause ${segment.clause.id}, predicted ${segment.clause.label}: ${segment.clause.text}`}
-                      onClick={() => selectClause(segment.clause.id, "document")}
-                      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectClause(segment.clause.id, "document"); } }}
-                    >{documentData.extractedText.slice(segment.start, segment.end)}</mark>
-                  ) : <span key={`plain-${segment.start}-${index}`}>{documentData.extractedText.slice(segment.start, segment.end)}</span>)}
-                </div>
-              ) : (documentData.sections ?? []).map((section) => (
-                <section className="tg-document-section" key={section.heading}>
-                  <h3>{section.heading}</h3>
-                  {section.clauses.map((clause) => (
-                    <p className="tg-source-paragraph" key={clause.id}>
-                      <span className="tg-margin-number" aria-hidden="true">{String(clauses.findIndex((item) => item.id === clause.id) + 1).padStart(2, "0")}</span>
+          ) : (
+            (documentData.sections ?? []).map((section) => (
+              <section className="mg-section" key={section.heading}>
+                <h2>{section.heading}</h2>
+                {section.clauses.map((clause) => {
+                  const num = clauses.findIndex((item) => item.id === clause.id) + 1;
+                  const isSelected = selectedId === clause.id;
+                  const isDimmed = isFiltering && !matchingIds.has(clause.id);
+                  const noteText =
+                    clause.explanation || BERTIE_NOTES[clause.label].line;
+
+                  return (
+                    <div
+                      className={`mg-clause-block mg-block-${clause.label.toLowerCase()} ${
+                        isSelected ? "is-selected" : ""
+                      } ${isDimmed ? "is-dim" : ""}`}
+                      key={clause.id}
+                    >
+                      <span className="mg-margin-num" aria-hidden="true">
+                        {String(num).padStart(2, "0")}
+                      </span>
                       <button
-                        id={`source-${clause.id}`}
-                        className={`tg-passage tg-label-${clause.label.toLowerCase()} ${selectedId === clause.id ? "selected" : ""}`}
                         type="button"
-                        onClick={() => selectClause(clause.id, "document")}
-                        aria-pressed={selectedId === clause.id}
-                        aria-label={`Clause ${clause.id}, predicted ${clause.label}: ${clause.text}`}
+                        id={`source-${clause.id}`}
+                        className={`mg-span mg-tone-${clause.label.toLowerCase()} ${
+                          isSelected ? "is-selected" : ""
+                        }`}
                         style={{ fontSize: `${fontSize}px` }}
+                        aria-pressed={isSelected}
+                        onClick={() => selectClause(clause.id)}
                       >
                         {clause.text}
                       </button>
-                    </p>
-                  ))}
-                </section>
-              ))}
-            </article>
-          </section>
 
-          <aside className="tg-inspector" aria-label="Clause list">
-            <div className="tg-inspector-top">
-              <h2>Review clauses <span>/ {clauses.length}</span></h2>
-              <label className="tg-search-wrap">
-                <FiSearch aria-hidden="true" />
-                <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search clauses…" aria-label="Search clause text or section" />
-                {query && <button type="button" aria-label="Clear search" onClick={() => setQuery("")}><FiX /></button>}
-              </label>
-              <div className="tg-filters" aria-label="Filter clauses by prediction">
-                {LABELS.map((label) => {
-                  const count = label === "All" ? clauses.length : counts[label];
-                  return (
-                    <button key={label} type="button" className={filter === label ? "active" : ""} onClick={() => setFilter(label)} aria-pressed={filter === label}>
-                      {label}<span>{count}</span>
-                    </button>
+                      {/* Mobile-only inline Tufte note unfolding right underneath */}
+                      {isSelected && (
+                        <div className={`mg-inline-note mg-note-${clause.label.toLowerCase()}`}>
+                          <Bertie mood={activeMood} size={46} trackCursor={false} />
+                          <div>
+                            <div className="mg-note-head">
+                              <strong>
+                                {corrections[clause.id] || clause.label}
+                              </strong>
+                              <span>
+                                {clause.category || BERTIE_NOTES[clause.label].short}
+                              </span>
+                            </div>
+                            <p>{noteText}</p>
+                            {!illustrative && (
+                              <label className="mg-override">
+                                <span>Your call</span>
+                                <select
+                                  value={corrections[clause.id] || ""}
+                                  onChange={(event) =>
+                                    setCorrections({
+                                      ...corrections,
+                                      [clause.id]: event.target.value,
+                                    })
+                                  }
+                                >
+                                  <option value="">Unreviewed</option>
+                                  {["Risky", "Neutral", "Safe"].map((name) => (
+                                    <option key={name} value={name}>
+                                      {name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
-              </div>
-              <div className="tg-match-row">
-                <span aria-live="polite">Showing {visibleClauses.length} of {clauses.length} clauses</span>
+              </section>
+            ))
+          )}
+
+          {/* Subtle manuscript colophon footer */}
+          <footer className="mg-colophon">
+            <span>
+              Educational screening, not legal advice. A missing Risky mark does not prove a
+              policy is safe.
+            </span>
+            <span className="mg-colophon-keys">
+              <kbd>J</kbd>/<kbd>K</kbd> step · <kbd>H</kbd> ink · <kbd>/</kbd> find
+            </span>
+            {!illustrative && (
+              <details className="mg-model-details">
+                <summary>Model details</summary>
                 <div>
-                  <button type="button" aria-label="Previous matching clause" disabled={!visibleClauses.length} onClick={() => moveSelection(-1)}><FiChevronUp /></button>
-                  <button type="button" aria-label="Next matching clause" disabled={!visibleClauses.length} onClick={() => moveSelection(1)}><FiChevronDown /></button>
+                  <span>Model: {documentData.modelVersion ?? "Unknown"}</span>
+                  <span>Schema: {documentData.schemaVersion ?? "Unknown"}</span>
+                  {documentData.warnings?.map((warning, index) => (
+                    <span key={index}>{warning}</span>
+                  ))}
+                </div>
+              </details>
+            )}
+          </footer>
+        </article>
+
+        {/* Living Right Margin — Bertie physically glides next to the active sentence! */}
+        <aside className="mg-margin" aria-label="Annotation margin">
+          {selectedClause && (
+            <div
+              className={`mg-sidenote mg-note-${selectedClause.label.toLowerCase()}`}
+              style={{ transform: `translateY(${noteTop}px)` }}
+            >
+              <span className="mg-connector" aria-hidden="true" />
+              <div className="mg-sidenote-bird">
+                <Bertie mood={activeMood} size={74} trackCursor />
+                <div className="mg-sidenote-title">
+                  <span className={`mg-verdict mg-verdict-${selectedClause.label.toLowerCase()}`}>
+                    {selectedClause.label}
+                  </span>
+                  <span className="mg-verdict-meta">
+                    Line {String(selectedIndex + 1).padStart(2, "0")}
+                    {selectedClause.pageStart ? ` · p. ${selectedClause.pageStart}` : ""}
+                  </span>
                 </div>
               </div>
-            </div>
-            <div className="tg-clause-list">
-              {visibleClauses.length ? visibleClauses.map((clause) => (
-                <button
-                  className={`tg-clause ${selectedId === clause.id ? "selected" : ""}`}
-                  type="button"
-                  key={clause.id}
-                  ref={(node) => { clauseRefs.current[clause.id] = node; }}
-                  onClick={() => selectClause(clause.id, "list")}
-                  aria-pressed={selectedId === clause.id}
-                >
-                  <span className="tg-clause-head"><span>Clause {String(clauses.findIndex((item) => item.id === clause.id) + 1).padStart(2, "0")}</span><span className={`tg-badge tg-badge-${clause.label.toLowerCase()}`}>{clause.label}</span></span>
-                  <span className="tg-clause-text">{clause.text}</span>
-                  <span className="tg-clause-location">{clause.section}<FiArrowUpRight aria-hidden="true" /></span>
-                </button>
-              )) : (
-                <div className="tg-empty">
-                  <FiSearch aria-hidden="true" />
-                  <strong>No matching clauses</strong>
-                  <span>Try another phrase or clear the filters.</span>
-                  <button type="button" onClick={() => { setQuery(""); setFilter("All"); }}>Reset search and filters</button>
-                </div>
+
+              <p className="mg-sidenote-body">
+                {selectedClause.explanation
+                  ? `${selectedClause.category ? `${selectedClause.category} — ` : ""}${selectedClause.explanation}`
+                  : BERTIE_NOTES[selectedClause.label].line}
+              </p>
+
+              {selectedClause.needsReview && (
+                <span className="mg-review-pill">Model unsure — double check wording</span>
               )}
+
+              {selectedClause.section && (
+                <div className="mg-sidenote-section">{selectedClause.section}</div>
+              )}
+
+              {!illustrative && (
+                <label className="mg-override">
+                  <span>Your label</span>
+                  <select
+                    value={corrections[selectedClause.id] || ""}
+                    onChange={(event) =>
+                      setCorrections({
+                        ...corrections,
+                        [selectedClause.id]: event.target.value,
+                      })
+                    }
+                  >
+                    <option value="">Unreviewed</option>
+                    {["Risky", "Neutral", "Safe"].map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              <div className="mg-sidenote-nav">
+                <button
+                  type="button"
+                  onClick={() => stepMatch(-1)}
+                  aria-label="Previous clause"
+                >
+                  <FiArrowUp aria-hidden="true" /> Prev
+                </button>
+                <span className="mg-sidenote-pos">
+                  {matchPosition >= 0 ? matchPosition + 1 : 0} / {orderedMatches.length || clauses.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => stepMatch(1)}
+                  aria-label="Next clause"
+                >
+                  Next <FiArrowDown aria-hidden="true" />
+                </button>
+              </div>
             </div>
-          </aside>
-        </section>
-
-        <footer className="tg-review-footer">
-          <span><FiInfo aria-hidden="true" /> Educational screening, not legal advice. Labels may be incorrect.</span>
-          {illustrative && <span className="tg-preview-note">Sample labels are illustrative.</span>}
-          {!illustrative && <details className="tg-analysis-details"><summary>Analysis details</summary><div><span>Model: {documentData.modelVersion ?? "Unknown"}</span><span>Schema: {documentData.schemaVersion ?? "Unknown"}</span>{documentData.warnings?.map((warning,index)=><span key={index}>{warning}</span>)}</div></details>}
-        </footer>
+          )}
+        </aside>
       </div>
-    </main>
-  );
-}
 
-function SummaryItem({ icon, value, label, detail, tone }) {
-  return (
-    <div className="tg-summary-item">
-      <span className={`tg-summary-icon tg-tone-${tone}`} aria-hidden="true">{icon}</span>
-      <strong>{value}</strong>
-      <span className="tg-summary-label">{label}<small>{detail}</small></span>
-    </div>
+      {/* Mobile-only active clause card for raw uploaded documents */}
+      {!illustrative && documentData.extractedText && selectedClause && (
+        <div className={`mg-mobile-raw-note mg-note-${selectedClause.label.toLowerCase()}`}>
+          <Bertie mood={activeMood} size={46} trackCursor={false} />
+          <div className="mg-mobile-raw-copy">
+            <strong>
+              Line {String(selectedIndex + 1).padStart(2, "0")} · {selectedClause.label}
+            </strong>
+            <p>
+              {selectedClause.explanation
+                ? `${selectedClause.category ? `${selectedClause.category} — ` : ""}${selectedClause.explanation}`
+                : BERTIE_NOTES[selectedClause.label].line}
+            </p>
+            <label className="mg-override">
+              <span>Your label</span>
+              <select
+                value={corrections[selectedClause.id] || ""}
+                onChange={(event) =>
+                  setCorrections({
+                    ...corrections,
+                    [selectedClause.id]: event.target.value,
+                  })
+                }
+              >
+                <option value="">Unreviewed</option>
+                {["Risky", "Neutral", "Safe"].map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+      )}
+
+      {/* Sleek floating reading dock — Family / Readwise tactile polish */}
+      <nav className="mg-dock" aria-label="Reading controls">
+        <button
+          type="button"
+          className="mg-dock-btn"
+          onClick={() => stepMatch(-1)}
+          aria-label="Previous matching clause"
+        >
+          <FiArrowUp aria-hidden="true" />
+        </button>
+        <span className="mg-dock-counter" aria-live="polite">
+          {matchPosition >= 0 ? matchPosition + 1 : "—"} / {orderedMatches.length || clauses.length}
+        </span>
+        <button
+          type="button"
+          className="mg-dock-btn"
+          onClick={() => stepMatch(1)}
+          aria-label="Next matching clause"
+        >
+          <FiArrowDown aria-hidden="true" />
+        </button>
+
+        <span className="mg-dock-sep" aria-hidden="true" />
+
+        <button
+          type="button"
+          className={`mg-dock-toggle ${showHighlights ? "is-on" : ""}`}
+          aria-pressed={showHighlights}
+          onClick={() => setShowHighlights((prev) => !prev)}
+        >
+          {showHighlights ? "Ink on" : "Ink off"}
+        </button>
+
+        <span className="mg-dock-sep" aria-hidden="true" />
+
+        <div className="mg-dock-size" role="group" aria-label="Font size">
+          <button
+            type="button"
+            onClick={() => setFontSize((size) => Math.max(15, size - 1))}
+            disabled={fontSize <= 15}
+            aria-label="Smaller text"
+          >
+            A−
+          </button>
+          <button
+            type="button"
+            onClick={() => setFontSize((size) => Math.min(22, size + 1))}
+            disabled={fontSize >= 22}
+            aria-label="Larger text"
+          >
+            A+
+          </button>
+        </div>
+      </nav>
+    </main>
   );
 }

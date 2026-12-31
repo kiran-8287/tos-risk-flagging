@@ -42,6 +42,9 @@ class ClauseResponse(BaseModel):
     id: str
     text: str
     label: str
+    needsReview: bool = False
+    category: str = ""
+    explanation: str = ""
     section: Optional[str] = None
     startOffset: int
     endOffset: int
@@ -112,7 +115,7 @@ def _run_analysis(
         neutralPercentage=summary["neutralPercentage"],
         riskyPercentage=summary["riskyPercentage"],
         overallAssessment=summary["overallAssessment"],
-        modelVersion=package["modelVersion"],
+        modelVersion="hybrid-minilm-v1+" + package["modelVersion"],
         schemaVersion=package["schemaVersion"],
         warnings=list(package["warnings"]) + list(extraction_warnings or []),
         extractedText=text,
