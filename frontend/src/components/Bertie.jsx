@@ -142,7 +142,6 @@ export default function Bertie({
           fill="none"
           aria-hidden="true"
         >
-          {/* Soft floor shadow */}
           <ellipse
             className="bertie-shadow"
             cx="50"
@@ -154,13 +153,11 @@ export default function Bertie({
           />
 
           <g className="bertie-character">
-            {/* Stubby marigold pigeon feet */}
             <g className="bertie-feet" stroke="#D98A14" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M41 82 V92 M36 93 H45" />
               <path d="M59 82 V92 M55 93 H64" />
             </g>
 
-            {/* Little fluttering tail feathers */}
             <g className="bertie-tail">
               <path
                 d="M27 68 L13 62 L18 72 L13 76 L29 75 Z"
@@ -185,7 +182,7 @@ export default function Bertie({
               fill="#EEF3FD"
             />
 
-            {/* Cheeks / collar tuft feathers */}
+            {/* Crest tuft feathers */}
             <path
               d="M42 19 C43 11 49 9 52 15 C55 10 60 12 58 20"
               fill="#2555D9"
@@ -195,7 +192,7 @@ export default function Bertie({
               strokeLinejoin="round"
             />
 
-            {/* Crooked little marigold necktie (makes him professional!) */}
+            {/* Crooked little marigold necktie */}
             <g className="bertie-tie">
               <polygon
                 points="46,56 54,56 52,61 48,61"
@@ -214,7 +211,7 @@ export default function Bertie({
               <line x1="47.5" y1="67" x2="53.5" y2="69" stroke="#14233C" strokeWidth="1.4" opacity="0.45" />
             </g>
 
-            {/* Left expressive wing */}
+            {/* Expressive wings */}
             <g className="bertie-wing-left">
               <path
                 d="M27 52 C17 50 13 60 19 69 C23 74 28 71 31 64"
@@ -225,8 +222,6 @@ export default function Bertie({
                 strokeLinejoin="round"
               />
             </g>
-
-            {/* Right expressive wing */}
             <g className="bertie-wing-right">
               <path
                 d="M73 52 C83 50 87 60 81 69 C77 74 72 71 69 64"

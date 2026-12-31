@@ -121,7 +121,7 @@ function Site({ result, setResult }) {
   return (
     <>
       <ScrollToTop />
-      <header className="nav">
+      <header className="nav nav-sky">
         <Link className="brand" to="/" aria-label="TermsGuard home">
           <BrandGlyph />
           <span>TermsGuard</span>
@@ -165,13 +165,22 @@ function Site({ result, setResult }) {
         <Route
           path="*"
           element={
-            <section className="panel">
-              <h1>This page flew the coop.</h1>
-              <p>There is nothing at this address. Head back home or open a policy to screen.</p>
-              <Link className="button primary" to="/">
-                Back to home
-              </Link>
-            </section>
+            <main>
+              <section className="sky-sub-hero">
+                <div className="sky-sub-inner">
+                  <h1>This page flew the coop.</h1>
+                  <p>There is nothing at this address. Head back home or drop in a policy to screen.</p>
+                  <div className="sky-hero-actions" style={{ marginTop: 24 }}>
+                    <Link className="hero-cta-dark" to="/">
+                      Back to home
+                    </Link>
+                    <Link className="hero-link-under" to="/analyze">
+                      Analyze a policy
+                    </Link>
+                  </div>
+                </div>
+              </section>
+            </main>
           }
         />
       </Routes>

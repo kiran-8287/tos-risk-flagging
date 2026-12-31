@@ -107,6 +107,37 @@ select {
   position: sticky;
   top: 0;
   z-index: 40;
+  transition: background 180ms var(--ease-out), border-color 180ms var(--ease-out);
+}
+
+/* Seamless sky-blue navbar on Home matching the Planora-inspired color block */
+.nav.nav-sky {
+  background: rgba(157, 208, 250, 0.94);
+  border-bottom-color: rgba(20, 35, 60, 0.08);
+}
+
+.nav.nav-sky nav a {
+  color: var(--ink);
+}
+
+.nav.nav-sky nav a:hover {
+  background: rgba(255, 255, 255, 0.42);
+}
+
+.nav.nav-sky nav a.active {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 2px 0 rgba(20, 35, 60, 0.14);
+}
+
+.nav.nav-sky nav a.nav-cta {
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.nav.nav-sky nav a.nav-cta:hover {
+  background: var(--cobalt);
+  color: #ffffff;
 }
 
 .brand {
@@ -586,97 +617,128 @@ button:disabled {
   transform: translateX(-50%) rotate(45deg);
 }
 
-/* ==================== HOME PAGE ==================== */
+/* ==================== SKY-BLUE HERO BAND (PLANORA INSPIRED) ==================== */
+.sky-hero-band {
+  background: #9dd0fa;
+  border-bottom: 2px solid rgba(20, 35, 60, 0.12);
+  padding: clamp(36px, 5vw, 72px) clamp(20px, 4vw, 52px) clamp(56px, 7vw, 92px);
+}
+
+.sky-hero-inner {
+  max-width: 1220px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 0.88fr) minmax(380px, 1.12fr);
+  gap: clamp(36px, 5.5vw, 76px);
+  align-items: center;
+}
+
+.sky-hero-copy h1 {
+  font-family: var(--font-display);
+  font-size: clamp(50px, 6.4vw, 86px);
+  font-weight: 800;
+  line-height: 0.94;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+  margin: 0 0 24px;
+  max-width: 8ch;
+}
+
+.sky-hero-lead {
+  font-size: clamp(16.5px, 1.6vw, 19px);
+  line-height: 1.55;
+  color: #1c3152;
+  max-width: 39ch;
+  margin: 0 0 32px;
+}
+
+.sky-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  flex-wrap: wrap;
+}
+
+.hero-cta-dark {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 50px;
+  padding: 0 24px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 0 12px 24px -14px rgba(20, 35, 60, 0.65);
+  transition: transform 160ms var(--ease-spring), background 150ms var(--ease-out);
+}
+
+.hero-cta-dark:hover {
+  background: var(--cobalt);
+  color: #ffffff;
+  transform: translateY(-2px);
+}
+
+.hero-link-under {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1.8px;
+  text-underline-offset: 4px;
+}
+
+.hero-link-under:hover {
+  color: var(--cobalt-dark);
+}
+
+/* Right Framed Specimen with Standing Bertie */
+.sky-specimen-stage {
+  position: relative;
+  padding-top: 84px;
+}
+
+.sky-peeker-cluster {
+  position: absolute;
+  top: -5px;
+  right: 22px;
+  z-index: 8;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.hand-callout {
+  font-family: 'Caveat', cursive;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--ink);
+  margin-bottom: 44px;
+  transform: rotate(-7deg);
+  white-space: nowrap;
+  user-select: none;
+}
+
+/* Crisp Harbor Navy-framed interactive specimen card */
+.sky-framed-card {
+  position: relative;
+  z-index: 5;
+  background: var(--surface);
+  border: 3px solid var(--ink);
+  border-radius: 6px;
+  box-shadow: 0 22px 44px -22px rgba(20, 35, 60, 0.35);
+  overflow: hidden;
+}
+
+/* ==================== HOME PAGE BODY ==================== */
 .home-page {
   max-width: 1180px;
   margin: 0 auto;
-  padding: clamp(40px, 6vw, 76px) clamp(20px, 4vw, 44px) 64px;
-}
-
-.home-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1.02fr) minmax(360px, 0.98fr);
-  gap: clamp(36px, 5.5vw, 80px);
-  align-items: center;
-}
-
-.home-hero h1 {
-  font-size: clamp(40px, 5vw, 62px);
-  font-weight: 800;
-  line-height: 1.03;
-  letter-spacing: -0.035em;
-  margin: 0 0 20px;
-  max-width: 13ch;
-}
-
-.home-lead {
-  font-size: 17.5px;
-  line-height: 1.62;
-  color: var(--ink-muted);
-  max-width: 44ch;
-  margin: 0 0 30px;
-}
-
-.home-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 18px;
-}
-
-.home-meta {
-  font-size: 13px;
-  color: var(--ink-soft);
-  margin: 0;
-}
-
-/* Right stage with Bertie perched right on top of the clean policy card! */
-.hero-stage {
-  position: relative;
-  padding-top: 90px;
-}
-
-.bertie-perch {
-  position: absolute;
-  top: -4px;
-  right: 18px;
-  z-index: 6;
-  display: flex;
-  align-items: flex-end;
-  gap: 10px;
-}
-
-.bertie-perch .bertie-wrap {
-  flex-direction: row-reverse;
-  align-items: flex-end;
-  gap: 8px;
-}
-
-.bertie-perch .bertie-bubble {
-  margin-bottom: 42px;
-  text-align: left;
-  max-width: 220px;
-}
-
-.bertie-perch .bertie-bubble::after {
-  bottom: 14px;
-  left: auto;
-  right: -6px;
-  border-top: 0;
-  border-left: 0;
-  transform: rotate(-45deg);
-}
-
-.specimen-card {
-  position: relative;
-  z-index: 3;
-  background: var(--surface);
-  border: 1.5px solid var(--line);
-  border-radius: 20px;
-  box-shadow: 0 26px 60px -30px rgba(20, 35, 60, 0.2),
-    0 4px 12px -4px rgba(20, 35, 60, 0.05);
-  overflow: hidden;
+  padding: clamp(44px, 6vw, 72px) clamp(20px, 4vw, 44px) 64px;
 }
 
 .specimen-top {
@@ -807,8 +869,131 @@ button:disabled {
 }
 
 /* Interactive "What Bertie looks for" section */
+/* ==================== SKY SUB-HERO & FRAMED SHEETS ==================== */
+.sky-analyze-band .sky-hero-copy h1 {
+  max-width: 10ch;
+}
+
+.sky-specs {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-width: 420px;
+  border-top: 1.5px solid rgba(20, 35, 60, 0.16);
+}
+
+.sky-specs li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 0;
+  border-bottom: 1px solid rgba(20, 35, 60, 0.12);
+  font-size: 14px;
+}
+
+.sky-specs li span:first-child {
+  color: #274066;
+}
+
+.sky-specs li span:last-child {
+  font-weight: 700;
+  color: var(--ink);
+  text-align: right;
+}
+
+.upload-card-body {
+  padding: 24px 26px 26px;
+}
+
+.sky-sub-hero {
+  background: #9dd0fa;
+  border-bottom: 2px solid rgba(20, 35, 60, 0.12);
+  padding: clamp(32px, 5vw, 60px) clamp(20px, 4vw, 52px) clamp(92px, 11vw, 134px);
+}
+
+.sky-sub-inner {
+  max-width: 1040px;
+  margin: 0 auto;
+}
+
+.sky-sub-inner h1 {
+  font-family: var(--font-display);
+  font-size: clamp(42px, 5.4vw, 68px);
+  font-weight: 800;
+  line-height: 0.96;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+  margin: 0 0 16px;
+  max-width: 14ch;
+}
+
+.sky-sub-inner p {
+  font-size: clamp(16px, 1.55vw, 18.5px);
+  line-height: 1.55;
+  color: #1c3152;
+  max-width: 56ch;
+  margin: 0;
+}
+
+.framed-page-shell {
+  max-width: 1080px;
+  margin: -88px auto 64px;
+  padding: 0 clamp(16px, 3vw, 28px);
+  position: relative;
+  z-index: 6;
+}
+
+.framed-stage {
+  position: relative;
+  padding-top: 84px;
+}
+
+.framed-sheet-pad {
+  padding: clamp(26px, 4vw, 44px);
+}
+
+.framed-sheet-pad h2 {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin: 34px 0 12px;
+}
+
+.framed-sheet-pad code {
+  font-size: 13px;
+  background: var(--tint);
+  padding: 2px 7px;
+  border-radius: 6px;
+  color: var(--ink);
+}
+
+.sheet-lead {
+  font-size: 15.5px;
+  line-height: 1.66;
+  color: var(--ink-muted);
+  max-width: 68ch;
+  margin: 0 0 14px;
+}
+
+.topic-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.topic-chip {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .spot-section {
-  margin-top: clamp(56px, 8vw, 96px);
+  margin-top: 12px;
   padding: clamp(28px, 4vw, 44px);
   background: var(--surface);
   border: 1px solid var(--line);
@@ -1190,7 +1375,7 @@ textarea:focus {
 
 .analyze-submit {
   width: 100%;
-  min-height: 48px;
+  justify-content: center;
 }
 
 .loading-note {
@@ -1608,19 +1793,15 @@ textarea:focus {
 }
 
 @media (max-width: 960px) {
-  .home-hero,
+  .sky-hero-inner,
   .analyze-grid,
   .spot-stage,
   .home-bottom {
     grid-template-columns: 1fr;
   }
 
-  .hero-stage {
-    padding-top: 96px;
-  }
-
-  .bertie-perch {
-    right: 8px;
+  .sky-hero-copy h1 {
+    max-width: 12ch;
   }
 
   .panel-header {
@@ -1649,12 +1830,16 @@ textarea:focus {
     padding: 6px 12px;
   }
 
-  .bertie-perch .bertie-bubble {
-    display: none;
+  .sky-specimen-stage {
+    padding-top: 84px;
   }
 
-  .hero-stage .specimen-top {
-    padding-right: 18px;
+  .sky-peeker-cluster {
+    right: 12px;
+  }
+
+  .hand-callout {
+    font-size: 22px;
   }
 
   .specimen-top {
@@ -1666,9 +1851,20 @@ textarea:focus {
     gap: 10px;
   }
 
-  .home-hero h1 {
-    font-size: clamp(34px, 9.5vw, 44px);
-    max-width: 100%;
+  .framed-page-shell {
+    margin-top: -72px;
+  }
+
+  .framed-stage {
+    padding-top: 80px;
+  }
+
+  .framed-sheet-pad {
+    padding: 22px 18px;
+  }
+
+  .upload-card-body {
+    padding: 20px 18px 22px;
   }
 
   .panel {

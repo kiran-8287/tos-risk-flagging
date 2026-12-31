@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { FiArrowRight } from 'react-icons/fi';
 import Bertie from '../components/Bertie';
 
 const SAMPLE_LINES = [
@@ -8,28 +9,28 @@ const SAMPLE_LINES = [
     label: 'Neutral',
     text: 'We use your account email and session logs to keep the app running and answer support messages.',
     note: 'Normal upkeep. Worth checking how long they keep those logs.',
-    bertieLine: 'Mostly harmless housekeeping.',
+    handNote: 'Seems fine!',
   },
   {
     id: 'l2',
     label: 'Risky',
     text: 'We may share your activity and approximate location with advertising partners for targeted ads.',
     note: 'Ad-partner sharing. Look for an opt-out before making an account.',
-    bertieLine: 'Whoa! Ad partners got invited.',
+    handNote: 'Whoa, check this!',
   },
   {
     id: 'l3',
     label: 'Safe',
     text: 'You can export your notes in plain text or delete your account directly from Settings anytime.',
     note: 'Easy exit, no waiting on a support ticket.',
-    bertieLine: 'Clean exit. My favorite kind.',
+    handNote: 'Clean exit!',
   },
   {
     id: 'l4',
     label: 'Risky',
     text: 'We may change these terms at any time without notifying you individually.',
     note: 'Silent edits. Save a copy if the agreement actually matters.',
-    bertieLine: 'Sneaky silent rewrites!',
+    handNote: 'Sneaky edit!',
   },
 ];
 
@@ -74,38 +75,35 @@ export default function Home() {
 
   return (
     <>
-      <main className="home-page">
-        <section className="home-hero">
-          <div>
-            <h1>Read the traps before you click agree.</h1>
-            <p className="home-lead">
-              TermsGuard breaks Terms of Service and Privacy Policies into individual sentences,
-              flags what looks Safe, Neutral, or Risky, and keeps every label right inside its
-              original text.
+      <section className="sky-hero-band">
+        <div className="sky-hero-inner">
+          <div className="sky-hero-copy">
+            <h1>Spot the catch.</h1>
+            <p className="sky-hero-lead">
+              A plain-English policy screener. Drop in Terms of Service or Privacy Policies and
+              catch sneaky clauses before you click agree.
             </p>
-            <div className="home-actions">
-              <Link className="button primary" to="/analyze">
-                Analyze a policy
+            <div className="sky-hero-actions">
+              <Link className="hero-cta-dark" to="/analyze">
+                Analyze a policy <FiArrowRight aria-hidden="true" />
               </Link>
-              <Link className="button" to="/example">
-                Try the sample
+              <Link className="hero-link-under" to="/example">
+                Explore the sample
               </Link>
             </div>
-            <p className="home-meta">PDF, DOCX, or TXT up to 10 MB. English-language screening.</p>
           </div>
 
-          <div className="hero-stage">
-            <div className="bertie-perch">
-              <Bertie
-                mood={bertieMood}
-                size={104}
-                showSpeech
-                speech={markupOn ? active.bertieLine : 'Markup is off. Click me if you’re bored.'}
-              />
+          <div className="sky-specimen-stage">
+            {/* Handwritten callout + full-body Bertie standing on the card */}
+            <div className="sky-peeker-cluster">
+              <span className="hand-callout" aria-live="polite">
+                {markupOn ? active.handNote : 'Click me!'}
+              </span>
+              <Bertie mood={bertieMood} size={100} />
             </div>
 
             <aside
-              className={`specimen-card ${markupOn ? 'markup-active' : ''}`}
+              className={`sky-framed-card ${markupOn ? 'markup-active' : ''}`}
               aria-label="Interactive policy preview"
             >
               <div className="specimen-top">
@@ -156,8 +154,10 @@ export default function Home() {
               </div>
             </aside>
           </div>
-        </section>
+        </div>
+      </section>
 
+      <main className="home-page">
         <section className="spot-section" aria-label="What TermsGuard looks for">
           <div className="spot-header">
             <h2>What Bertie pecks at</h2>
@@ -211,7 +211,7 @@ export default function Home() {
 
       <footer className="site-footer">
         <span>TermsGuard is an educational screening tool, not legal advice.</span>
-        <span>Click Bertie anytime for a fresh opinion.</span>
+        <span>PDF, DOCX, or TXT up to 10 MB · English-language screening.</span>
       </footer>
     </>
   );
