@@ -160,7 +160,7 @@ export default function Analyze({ onResult }) {
     : error
       ? 'Hit a snag!'
       : apiState.status === 'offline'
-        ? 'Server asleep!'
+        ? 'Backend is down!'
         : hasInput
           ? 'Ready to scan!'
           : 'Drop one here!';
@@ -208,7 +208,7 @@ export default function Analyze({ onResult }) {
               {apiState.status === 'offline' && (
                 <div className="api-status is-offline" role="status">
                   <span>
-                    Analysis server offline. Start the backend on port 8000 before uploading.
+                    Backend is currently down. Please try again later.
                   </span>
                   <button
                     type="button"

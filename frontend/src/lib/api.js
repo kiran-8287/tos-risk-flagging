@@ -5,7 +5,7 @@ export async function request(path, options = {}) {
   try {
     response = await fetch(`${API}${path}`, options);
   } catch {
-    throw new Error('The analysis server could not be reached. Check that it is running, then retry.');
+    throw new Error('Backend is currently down. Please try again later.');
   }
   if (!response.ok) {
     let message = `Analysis failed (${response.status}).`;

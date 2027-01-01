@@ -1,5 +1,9 @@
 # TermsGuard
 
+[Try the live demo](https://tos-risk-flagging.vercel.app/)
+
+[Watch the launch video](marketing/launch-video.mp4)
+
 Clause-level screening for Terms of Service and Privacy Policies, with every prediction kept inside its original wording.
 
 TermsGuard extracts text from English-language PDF, DOCX, and TXT policies, splits the document into offset-tracked clauses, and classifies each clause as **Safe**, **Neutral**, or **Risky** using a local hybrid machine-learning engine. It is an educational screening tool—not legal advice—and missing a Risky flag never guarantees a document is harmless.
